@@ -7,3 +7,4 @@
 agents/calendar/service_account.json
 infra/qdrant/storage/
 infra/neo4j/data/
+.idea
