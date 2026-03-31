@@ -7,6 +7,11 @@ services:
     restart: unless-stopped
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -15,18 +20,57 @@ services:
       - ./infra/qdrant/storage:/qdrant/storage
     ports:
       - "6333:6333"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:6333/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
-  # mem0 OSS service (backed by Qdrant)
+  neo4j:
+    image: neo4j:5
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-plexus_neo4j}
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache__size: 512m
+    volumes:
+      - ./infra/neo4j/data:/data
+      - ./infra/neo4j/logs:/logs
+    ports:
+      - "7474:7474"   # Neo4j browser UI
+      - "7687:7687"   # Bolt protocol
+    healthcheck:
+      # Neo4j 5 exposes a /health HTTP endpoint on port 7474
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 > /dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # mem0 OSS service — FastAPI backed by Qdrant (vectors) + Neo4j (entity graph)
   mem0:
     image: mem0ai/mem0:latest
     restart: unless-stopped
     env_file: .env
     environment:
       QDRANT_URL: http://qdrant:6333
+      NEO4J_URL: bolt://neo4j:7687
+      NEO4J_USERNAME: neo4j
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-plexus_neo4j}
     depends_on:
-      - qdrant
+      qdrant:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   # ---------------------------------------------------------------------------
   # Gateway
@@ -46,13 +90,20 @@ services:
       TUTOR_AGENT_URL: http://tutor-agent:8005
       CONFIG_AGENT_URL: http://config-agent:8006
     depends_on:
-      - redis
-      - news-agent
-      - calendar-agent
-      - todo-agent
-      - briefing-agent
-      - tutor-agent
-      - config-agent
+      redis:
+        condition: service_healthy
+      news-agent:
+        condition: service_started
+      calendar-agent:
+        condition: service_started
+      todo-agent:
+        condition: service_started
+      briefing-agent:
+        condition: service_started
+      tutor-agent:
+        condition: service_started
+      config-agent:
+        condition: service_started
 
   # ---------------------------------------------------------------------------
   # Agents
@@ -68,7 +119,8 @@ services:
     ports:
       - "8001:8001"
     depends_on:
-      - mem0
+      mem0:
+        condition: service_healthy
 
   calendar-agent:
     build:
@@ -83,7 +135,8 @@ services:
     ports:
       - "8002:8002"
     depends_on:
-      - mem0
+      mem0:
+        condition: service_healthy
 
   todo-agent:
     build:
@@ -98,7 +151,8 @@ services:
     ports:
       - "8003:8003"
     depends_on:
-      - mem0
+      mem0:
+        condition: service_healthy
 
   briefing-agent:
     build:
@@ -114,10 +168,14 @@ services:
     ports:
       - "8004:8004"
     depends_on:
-      - mem0
-      - news-agent
-      - calendar-agent
-      - todo-agent
+      mem0:
+        condition: service_healthy
+      news-agent:
+        condition: service_started
+      calendar-agent:
+        condition: service_started
+      todo-agent:
+        condition: service_started
 
   tutor-agent:
     build:
@@ -131,7 +189,8 @@ services:
     ports:
       - "8005:8005"
     depends_on:
-      - mem0
+      mem0:
+        condition: service_healthy
 
   config-agent:
     build:
@@ -147,7 +206,8 @@ services:
     ports:
       - "8006:8006"
     depends_on:
-      - mem0
+      mem0:
+        condition: service_healthy
 
 volumes:
   redis_data:
