@@ -4,9 +4,9 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "personal-agents-shared",
-    "uvicorn[standard]>=0.29",
-    "google-api-python-client>=2.120",
-    "google-auth>=2.29",
+    "uvicorn[standard]>=0.42",
+    "google-api-python-client>=2.150",
+    "google-auth>=2.40",
 ]
 
 [tool.uv]
