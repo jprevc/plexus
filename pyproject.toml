@@ -1,0 +1,11 @@
+[tool.uv.workspace]
+members = [
+    "shared",
+    "gateway",
+    "agents/news",
+    "agents/calendar",
+    "agents/todo",
+    "agents/briefing",
+    "agents/tutor",
+    "agents/config_agent",
+]

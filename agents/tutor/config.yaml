@@ -1,0 +1,4 @@
+agent:
+  name: tutor
+  model: openai:gpt-4o
+  telegram_notify: false

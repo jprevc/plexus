@@ -1,0 +1,16 @@
+[project]
+name = "personal-agents-calendar"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "personal-agents-shared",
+    "uvicorn[standard]>=0.29",
+    "google-api-python-client>=2.120",
+    "google-auth>=2.29",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+personal-agents-shared = { workspace = true }

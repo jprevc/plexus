@@ -1,0 +1,9 @@
+.env
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.mypy_cache/
+.ruff_cache/
+agents/calendar/service_account.json
+infra/qdrant/storage/
+infra/neo4j/data/

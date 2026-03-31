@@ -1,0 +1,8 @@
+agent:
+  name: calendar
+  model: openai:gpt-4o-mini
+  telegram_notify: false
+
+tools:
+  google_service_account_file: "${GOOGLE_SERVICE_ACCOUNT_FILE}"
+  google_calendar_id: "${GOOGLE_CALENDAR_ID}"

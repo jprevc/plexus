@@ -1,0 +1,5 @@
+agent:
+  name: briefing
+  model: openai:gpt-4o
+  schedule: "0 7 * * *"
+  telegram_notify: true

@@ -1,0 +1,15 @@
+[project]
+name = "personal-agents-news"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "personal-agents-shared",
+    "uvicorn[standard]>=0.29",
+    "httpx>=0.27",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+personal-agents-shared = { workspace = true }

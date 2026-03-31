@@ -1,0 +1,9 @@
+.git
+.env
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.venv/
+infra/qdrant/storage/
+infra/neo4j/data/
+agents/calendar/service_account.json
