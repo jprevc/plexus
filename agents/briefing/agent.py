@@ -22,13 +22,13 @@ class BriefingAgent(BaseAgent):
 
     def _build_agent(self) -> Agent:
         news_mcp = MCPServerStreamableHTTP(
-            os.environ.get("NEWS_AGENT_MCP_URL", "http://news-agent:8001/mcp")
+            os.environ.get("NEWS_AGENT_MCP_URL", "http://news-agent:8001/mcp/")
         )
         calendar_mcp = MCPServerStreamableHTTP(
-            os.environ.get("CALENDAR_AGENT_MCP_URL", "http://calendar-agent:8002/mcp")
+            os.environ.get("CALENDAR_AGENT_MCP_URL", "http://calendar-agent:8002/mcp/")
         )
         todo_mcp = MCPServerStreamableHTTP(
-            os.environ.get("TODO_AGENT_MCP_URL", "http://todo-agent:8003/mcp")
+            os.environ.get("TODO_AGENT_MCP_URL", "http://todo-agent:8003/mcp/")
         )
         return Agent(
             model=self.config.agent.model,

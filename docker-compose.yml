@@ -164,9 +164,9 @@ services:
     env_file: .env
     environment:
       MEM0_API_URL: http://mem0:8000
-      NEWS_AGENT_MCP_URL: http://news-agent:8001/mcp
-      CALENDAR_AGENT_MCP_URL: http://calendar-agent:8002/mcp
-      TODO_AGENT_MCP_URL: http://todo-agent:8003/mcp
+      NEWS_AGENT_MCP_URL: http://news-agent:8001/mcp/
+      CALENDAR_AGENT_MCP_URL: http://calendar-agent:8002/mcp/
+      TODO_AGENT_MCP_URL: http://todo-agent:8003/mcp/
     ports:
       - "8004:8004"
     depends_on:
