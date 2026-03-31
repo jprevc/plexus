@@ -50,7 +50,9 @@ services:
 
   # mem0 OSS service — FastAPI backed by Qdrant (vectors) + Neo4j (entity graph)
   mem0:
-    image: mem0ai/mem0:latest
+    build:
+      context: infra/mem0
+      dockerfile: Dockerfile
     restart: unless-stopped
     env_file: .env
     environment:
