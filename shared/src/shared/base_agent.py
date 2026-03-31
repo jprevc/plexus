@@ -32,6 +32,16 @@ from shared.memory import Memory
 logger = logging.getLogger(__name__)
 
 
+class ChatRequest(BaseModel):
+    user_id: str
+    message: str
+    history: list[dict] = []
+
+
+class ChatResponse(BaseModel):
+    reply: str
+
+
 class BaseAgent:
     """Base class for all personal agent services."""
 
@@ -60,7 +70,11 @@ class BaseAgent:
 
     async def _dynamic_system_prompt(self, user_id: str | int, query: str) -> str:
         """Return memory context to prepend to the system prompt at runtime."""
-        memories = await self.memory.search(query, user_id=user_id)
+        try:
+            memories = await self.memory.search(query, user_id=user_id)
+        except Exception:
+            logger.debug("mem0 unavailable; skipping memory context.")
+            return ""
         if not memories:
             return ""
         facts = "\n".join(f"- {m.get('memory', '')}" for m in memories)
@@ -107,14 +121,6 @@ class BaseAgent:
 
     def _register_routes(self, app: FastAPI) -> None:
 
-        class ChatRequest(BaseModel):
-            user_id: str
-            message: str
-            history: list[dict] = []
-
-        class ChatResponse(BaseModel):
-            reply: str
-
         @app.get("/health")
         async def health() -> dict:
             return {"status": "ok", "agent": self.config.agent.name}
@@ -137,13 +143,16 @@ class BaseAgent:
             result = await self.agent.run(prompt, message_history=message_history)
             reply = str(result.output)
 
-            await self.memory.add(
-                messages=[
-                    {"role": "user", "content": req.message},
-                    {"role": "assistant", "content": reply},
-                ],
-                user_id=req.user_id,
-            )
+            try:
+                await self.memory.add(
+                    messages=[
+                        {"role": "user", "content": req.message},
+                        {"role": "assistant", "content": reply},
+                    ],
+                    user_id=req.user_id,
+                )
+            except Exception:
+                logger.debug("mem0 unavailable; skipping memory write.")
             return ChatResponse(reply=reply)
 
     # ------------------------------------------------------------------
