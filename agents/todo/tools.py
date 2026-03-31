@@ -80,6 +80,50 @@ def complete_task(task_id: int) -> dict[str, Any]:
     return {"completed": task_id}
 
 
+def update_task(
+    task_id: int,
+    title: str | None = None,
+    description: str | None = None,
+    priority: str | None = None,
+    due_date: str | None = None,
+) -> dict[str, Any]:
+    """Update fields of an existing task (partial update — only provided fields change).
+
+    :param task_id: Integer ID of the task to update.
+    :param title: New task title (optional).
+    :param description: New description (optional).
+    :param priority: New priority — one of ``low``, ``medium``, or ``high`` (optional).
+    :param due_date: New ISO-8601 due date string, or ``""`` to clear it (optional).
+    """
+    fields: list[str] = []
+    values: list[Any] = []
+    if title is not None:
+        fields.append("title = ?")
+        values.append(title)
+    if description is not None:
+        fields.append("description = ?")
+        values.append(description)
+    if priority is not None:
+        fields.append("priority = ?")
+        values.append(priority)
+    if due_date is not None:
+        fields.append("due_date = ?")
+        values.append(due_date or None)
+
+    if not fields:
+        return {"error": "No fields to update were provided."}
+
+    values.append(task_id)
+    conn = _connect()
+    conn.execute(f"UPDATE tasks SET {', '.join(fields)} WHERE id = ?", values)
+    conn.commit()
+    row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    conn.close()
+    if row is None:
+        return {"error": f"Task {task_id} not found."}
+    return dict(row)
+
+
 def delete_task(task_id: int) -> dict[str, Any]:
     """Permanently delete a task.
 
