@@ -22,13 +22,16 @@ class BriefingAgent(BaseAgent):
 
     def _build_agent(self) -> Agent:
         news_mcp = MCPServerStreamableHTTP(
-            os.environ.get("NEWS_AGENT_MCP_URL", "http://news-agent:8001/mcp/")
+            os.environ.get("NEWS_AGENT_MCP_URL", "http://news-agent:8001/mcp/"),
+            tool_prefix="news",
         )
         calendar_mcp = MCPServerStreamableHTTP(
-            os.environ.get("CALENDAR_AGENT_MCP_URL", "http://calendar-agent:8002/mcp/")
+            os.environ.get("CALENDAR_AGENT_MCP_URL", "http://calendar-agent:8002/mcp/"),
+            tool_prefix="calendar",
         )
         todo_mcp = MCPServerStreamableHTTP(
-            os.environ.get("TODO_AGENT_MCP_URL", "http://todo-agent:8003/mcp/")
+            os.environ.get("TODO_AGENT_MCP_URL", "http://todo-agent:8003/mcp/"),
+            tool_prefix="todo",
         )
         return Agent(
             model=self.config.agent.model,
@@ -40,9 +43,11 @@ class BriefingAgent(BaseAgent):
         return (
             "You are a morning briefing assistant. "
             "Compile a concise daily briefing by:\n"
-            "1. Fetching the top news stories relevant to the user's interests.\n"
-            "2. Listing today's calendar events.\n"
-            "3. Showing pending high-priority tasks.\n"
+            "1. Fetching the top news stories relevant to the user's interests "
+            "using the 'news_chat' or 'news_*' tools.\n"
+            "2. Listing today's calendar events using the 'calendar_get_todays_events' "
+            "or 'calendar_*' tools.\n"
+            "3. Showing pending high-priority tasks using the 'todo_chat' or 'todo_*' tools.\n"
             "Keep each section short. Avoid repeating topics already covered in previous briefings."
         )
 
