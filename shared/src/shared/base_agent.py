@@ -104,7 +104,7 @@ class BaseAgent:
     # ------------------------------------------------------------------
 
     def _build_app(self) -> FastAPI:
-        mcp_asgi = self.mcp.http_app(path="/mcp", transport="streamable-http")
+        mcp_asgi = self.mcp.http_app(path="/", transport="streamable-http")
 
         @asynccontextmanager
         async def lifespan(app: FastAPI) -> AsyncIterator[None]:
