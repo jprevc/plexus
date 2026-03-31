@@ -6,10 +6,9 @@ import os
 from pathlib import Path
 
 from pydantic_ai import Agent
-from pydantic_ai.mcp import MCPServerHTTP
+from pydantic_ai.mcp import MCPServerStreamableHTTP
 
 from shared.base_agent import BaseAgent
-from shared.config import AgentConfig
 
 
 class BriefingAgent(BaseAgent):
@@ -17,11 +16,11 @@ class BriefingAgent(BaseAgent):
         super().__init__(Path(__file__).parent / "config.yaml")
 
     def _build_agent(self) -> Agent:
-        news_mcp = MCPServerHTTP(os.environ.get("NEWS_AGENT_MCP_URL", "http://news-agent:8001/mcp"))
-        calendar_mcp = MCPServerHTTP(
+        news_mcp = MCPServerStreamableHTTP(os.environ.get("NEWS_AGENT_MCP_URL", "http://news-agent:8001/mcp"))
+        calendar_mcp = MCPServerStreamableHTTP(
             os.environ.get("CALENDAR_AGENT_MCP_URL", "http://calendar-agent:8002/mcp")
         )
-        todo_mcp = MCPServerHTTP(os.environ.get("TODO_AGENT_MCP_URL", "http://todo-agent:8003/mcp"))
+        todo_mcp = MCPServerStreamableHTTP(os.environ.get("TODO_AGENT_MCP_URL", "http://todo-agent:8003/mcp"))
 
         return Agent(
             model=self.config.agent.model,

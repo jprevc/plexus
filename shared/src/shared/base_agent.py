@@ -3,10 +3,12 @@
 Provides:
 - A PydanticAI Agent with mem0 memory injected as a dynamic system prompt.
 - A FastAPI app with /chat, /health, and /mcp routes.
+  - /mcp exposes a FastMCP Streamable-HTTP server so other agents can call
+    this agent's tools via MCP (e.g. the briefing agent calling news/calendar).
 - APScheduler with cron-based scheduling loaded from config.yaml.
 
 Each concrete agent subclasses BaseAgent, calls super().__init__(), and
-registers its own tools on self.agent.
+registers its own tools on self.agent (PydanticAI) and/or self.mcp (FastMCP).
 """
 
 from __future__ import annotations
@@ -19,7 +21,10 @@ from typing import AsyncIterator, Callable
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI
+from fastmcp import FastMCP
+from pydantic import BaseModel
 from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 
 from shared.config import AgentConfig
 from shared.memory import Memory
@@ -34,7 +39,9 @@ class BaseAgent:
         self.config = AgentConfig.from_yaml(config_path)
         self.memory = Memory(agent_name=self.config.agent.name)
         self.scheduler = AsyncIOScheduler()
+        self.mcp = FastMCP(name=self.config.agent.name)
         self.agent = self._build_agent()
+        self._register_mcp_tools()
         self.app = self._build_app()
 
     # ------------------------------------------------------------------
@@ -42,11 +49,10 @@ class BaseAgent:
     # ------------------------------------------------------------------
 
     def _build_agent(self) -> Agent:
-        agent = Agent(
+        return Agent(
             model=self.config.agent.model,
             system_prompt=self._static_system_prompt(),
         )
-        return agent
 
     def _static_system_prompt(self) -> str:
         """Override in subclasses to provide a static system prompt prefix."""
@@ -61,22 +67,45 @@ class BaseAgent:
         return f"\n\n## Remembered user preferences\n{facts}"
 
     # ------------------------------------------------------------------
+    # MCP server
+    # ------------------------------------------------------------------
+
+    def _register_mcp_tools(self) -> None:
+        """Register a default `chat` tool on the MCP server.
+
+        Concrete agents can override this method to expose additional
+        fine-grained tools. The default tool lets peer agents (e.g. the
+        briefing agent) query this agent via a natural-language prompt.
+        """
+        agent_name = self.config.agent.name
+
+        @self.mcp.tool(name="chat", description=f"Query the {agent_name} agent with a natural-language prompt.")
+        async def mcp_chat(prompt: str) -> str:
+            result = await self.agent.run(prompt)
+            return str(result.output)
+
+    # ------------------------------------------------------------------
     # FastAPI app
     # ------------------------------------------------------------------
 
     def _build_app(self) -> FastAPI:
+        mcp_asgi = self.mcp.http_app(path="/mcp", transport="streamable-http")
+
         @asynccontextmanager
         async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-            await self._on_startup()
-            yield
-            await self._on_shutdown()
+            # Manually run the MCP sub-app lifespan (FastAPI does not propagate
+            # lifespan events to mounted sub-applications automatically).
+            async with mcp_asgi.router.lifespan_context(mcp_asgi):
+                await self._on_startup()
+                yield
+                await self._on_shutdown()
 
         app = FastAPI(title=f"{self.config.agent.name}-agent", lifespan=lifespan)
         self._register_routes(app)
+        app.mount("/mcp", mcp_asgi)
         return app
 
     def _register_routes(self, app: FastAPI) -> None:
-        from pydantic import BaseModel
 
         class ChatRequest(BaseModel):
             user_id: str
@@ -93,14 +122,21 @@ class BaseAgent:
         @app.post("/chat", response_model=ChatResponse)
         async def chat(req: ChatRequest) -> ChatResponse:
             memory_ctx = await self._dynamic_system_prompt(req.user_id, req.message)
-            full_prompt = req.message
-            if memory_ctx:
-                full_prompt = f"{memory_ctx}\n\n{req.message}"
 
-            result = await self.agent.run(full_prompt)
+            message_history: list[ModelMessage] | None = None
+            if req.history:
+                try:
+                    message_history = ModelMessagesTypeAdapter.validate_python(req.history)
+                except Exception:
+                    logger.warning("Failed to deserialise message history; ignoring.")
+
+            prompt = req.message
+            if memory_ctx:
+                prompt = f"{memory_ctx}\n\n{req.message}"
+
+            result = await self.agent.run(prompt, message_history=message_history)
             reply = str(result.output)
 
-            # Persist this turn to memory
             await self.memory.add(
                 messages=[
                     {"role": "user", "content": req.message},
