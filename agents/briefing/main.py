@@ -5,21 +5,48 @@ APScheduler fires the morning briefing at the time configured in config.yaml.
 
 from __future__ import annotations
 
+import logging
+import os
+
 import uvicorn
 
 from agent import BriefingAgent
 from shared.telegram import send_message
+
+logger = logging.getLogger(__name__)
+
+
+def _default_user_id() -> int:
+    """Return the first Telegram user ID from TELEGRAM_ALLOWED_USER_IDS."""
+    allowed = os.environ.get("TELEGRAM_ALLOWED_USER_IDS", "")
+    try:
+        return int(allowed.split(",")[0].strip())
+    except (ValueError, IndexError):
+        return 0
 
 
 def create_app():
     briefing_agent = BriefingAgent()
 
     async def morning_briefing() -> None:
-        """Scheduled task: generate and send the morning briefing."""
-        result = await briefing_agent.agent.run(
-            "Generate my morning briefing for today."
-        )
-        await send_message(str(result.output))
+        """Scheduled task: compile and send the morning briefing via Telegram."""
+        try:
+            user_id = _default_user_id()
+
+            # Inject relevant user preferences from mem0 to personalise the briefing.
+            memory_ctx = await briefing_agent._dynamic_system_prompt(
+                user_id, "morning briefing news calendar tasks"
+            )
+            prompt = "Generate my morning briefing for today."
+            if memory_ctx:
+                prompt = f"{memory_ctx}\n\n{prompt}"
+
+            async with briefing_agent.agent.run_mcp_servers():
+                result = await briefing_agent.agent.run(prompt)
+
+            await send_message(str(result.output))
+        except Exception:
+            logger.exception("morning_briefing scheduled task failed")
 
     briefing_agent.register_scheduled_task(morning_briefing)
     return briefing_agent.app

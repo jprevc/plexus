@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
+from fastapi import FastAPI
 from pydantic_ai import Agent
+from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 from pydantic_ai.mcp import MCPServerStreamableHTTP
 
-from shared.base_agent import BaseAgent
+from shared.base_agent import BaseAgent, ChatRequest, ChatResponse
+
+logger = logging.getLogger(__name__)
 
 
 class BriefingAgent(BaseAgent):
@@ -16,12 +21,15 @@ class BriefingAgent(BaseAgent):
         super().__init__(Path(__file__).parent / "config.yaml")
 
     def _build_agent(self) -> Agent:
-        news_mcp = MCPServerStreamableHTTP(os.environ.get("NEWS_AGENT_MCP_URL", "http://news-agent:8001/mcp"))
+        news_mcp = MCPServerStreamableHTTP(
+            os.environ.get("NEWS_AGENT_MCP_URL", "http://news-agent:8001/mcp")
+        )
         calendar_mcp = MCPServerStreamableHTTP(
             os.environ.get("CALENDAR_AGENT_MCP_URL", "http://calendar-agent:8002/mcp")
         )
-        todo_mcp = MCPServerStreamableHTTP(os.environ.get("TODO_AGENT_MCP_URL", "http://todo-agent:8003/mcp"))
-
+        todo_mcp = MCPServerStreamableHTTP(
+            os.environ.get("TODO_AGENT_MCP_URL", "http://todo-agent:8003/mcp")
+        )
         return Agent(
             model=self.config.agent.model,
             toolsets=[news_mcp, calendar_mcp, todo_mcp],
@@ -37,3 +45,42 @@ class BriefingAgent(BaseAgent):
             "3. Showing pending high-priority tasks.\n"
             "Keep each section short. Avoid repeating topics already covered in previous briefings."
         )
+
+    def _register_routes(self, app: FastAPI) -> None:
+        # Override to wrap agent.run() with run_mcp_servers() so MCP toolsets
+        # (news/calendar/todo) are active for every chat request.
+
+        @app.get("/health")
+        async def health() -> dict:
+            return {"status": "ok", "agent": self.config.agent.name}
+
+        @app.post("/chat", response_model=ChatResponse)
+        async def chat(req: ChatRequest) -> ChatResponse:
+            memory_ctx = await self._dynamic_system_prompt(req.user_id, req.message)
+
+            message_history: list[ModelMessage] | None = None
+            if req.history:
+                try:
+                    message_history = ModelMessagesTypeAdapter.validate_python(req.history)
+                except Exception:
+                    logger.warning("Failed to deserialise message history; ignoring.")
+
+            prompt = req.message
+            if memory_ctx:
+                prompt = f"{memory_ctx}\n\n{req.message}"
+
+            async with self.agent.run_mcp_servers():
+                result = await self.agent.run(prompt, message_history=message_history)
+            reply = str(result.output)
+
+            try:
+                await self.memory.add(
+                    messages=[
+                        {"role": "user", "content": req.message},
+                        {"role": "assistant", "content": reply},
+                    ],
+                    user_id=req.user_id,
+                )
+            except Exception:
+                logger.debug("mem0 unavailable; skipping memory write.")
+            return ChatResponse(reply=reply)
