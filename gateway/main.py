@@ -52,8 +52,10 @@ def _is_allowed(update: Update) -> bool:
 async def _switch_agent(update: Update, context: ContextTypes.DEFAULT_TYPE, agent_key: str) -> None:
     if not _is_allowed(update):
         return
-    agent_name = AGENT_COMMANDS[agent_key]
     user_id = update.effective_user.id
+    previous_agent = await session.get_active_agent(user_id)
+    agent_name = AGENT_COMMANDS[agent_key]
+    await session.clear_history(user_id, previous_agent)
     await session.set_active_agent(user_id, agent_name)
     await update.message.reply_text(f"Switched to *{agent_key}* agent.", parse_mode="Markdown")
 
@@ -108,8 +110,11 @@ async def callback_query_handler(update: Update, context: ContextTypes.DEFAULT_T
     await query.answer()
     agent_key = query.data
     if agent_key in AGENT_COMMANDS:
+        user_id = query.from_user.id
+        previous_agent = await session.get_active_agent(user_id)
         agent_name = AGENT_COMMANDS[agent_key]
-        await session.set_active_agent(query.from_user.id, agent_name)
+        await session.clear_history(user_id, previous_agent)
+        await session.set_active_agent(user_id, agent_name)
         await query.edit_message_text(f"Switched to *{agent_key}* agent.", parse_mode="Markdown")
 
 
@@ -119,9 +124,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     user_id = update.effective_user.id
     text = update.message.text or ""
     agent_name = await session.get_active_agent(user_id)
+    history = await session.get_history(user_id, agent_name)
 
-    reply = await route(agent_name, user_id=user_id, message=text)
-    await update.message.reply_text(reply)
+    result = await route(agent_name, user_id=user_id, message=text, history=history)
+    if result.message_history:
+        await session.set_history(user_id, agent_name, result.message_history)
+    await update.message.reply_text(result.reply)
 
 
 def main() -> None:

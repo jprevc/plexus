@@ -40,6 +40,7 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     reply: str
+    message_history: list[dict] = []
 
 
 class BaseAgent:
@@ -142,6 +143,7 @@ class BaseAgent:
 
             result = await self.agent.run(prompt, message_history=message_history)
             reply = str(result.output)
+            serialized_history = ModelMessagesTypeAdapter.dump_python(result.new_messages(), mode="json")
 
             try:
                 await self.memory.add(
@@ -153,7 +155,7 @@ class BaseAgent:
                 )
             except Exception:
                 logger.debug("mem0 unavailable; skipping memory write.")
-            return ChatResponse(reply=reply)
+            return ChatResponse(reply=reply, message_history=serialized_history)
 
     # ------------------------------------------------------------------
     # Scheduling

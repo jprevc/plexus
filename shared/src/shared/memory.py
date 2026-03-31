@@ -31,7 +31,7 @@ class Memory:
         :param user_id: Telegram user ID; namespaced automatically.
         """
         payload = {"messages": messages, "user_id": self._user_id(user_id)}
-        response = await self._client.post("/memories/", json=payload)
+        response = await self._client.post("/memories", json=payload)
         response.raise_for_status()
         return response.json()
 
@@ -43,9 +43,13 @@ class Memory:
         :param limit: Maximum number of results to return.
         """
         payload = {"query": query, "user_id": self._user_id(user_id), "limit": limit}
-        response = await self._client.post("/memories/search/", json=payload)
+        response = await self._client.post("/search", json=payload)
         response.raise_for_status()
-        return response.json()
+        data = response.json()
+        # mem0 ≥ v0.1 wraps results in {"results": [...], "relations": [...]}
+        if isinstance(data, dict):
+            return data.get("results", [])
+        return data
 
     async def get_all(self, user_id: str | int) -> list[dict]:
         """Return all stored memories for a user.
@@ -53,7 +57,7 @@ class Memory:
         :param user_id: Telegram user ID; namespaced automatically.
         """
         uid = self._user_id(user_id)
-        response = await self._client.get(f"/memories/?user_id={uid}")
+        response = await self._client.get(f"/memories?user_id={uid}")
         response.raise_for_status()
         return response.json()
 
@@ -63,7 +67,7 @@ class Memory:
         :param user_id: Telegram user ID; namespaced automatically.
         """
         uid = self._user_id(user_id)
-        response = await self._client.delete(f"/memories/?user_id={uid}")
+        response = await self._client.delete(f"/memories?user_id={uid}")
         response.raise_for_status()
 
     async def close(self) -> None:

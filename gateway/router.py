@@ -17,14 +17,22 @@ AGENT_URLS: dict[str, str] = {
 }
 
 
+class RouteResult:
+    """Holds the agent's reply and updated message history."""
+
+    def __init__(self, reply: str, message_history: list[dict]) -> None:
+        self.reply = reply
+        self.message_history = message_history
+
+
 async def route(
     agent_name: str,
     user_id: str | int,
     message: str,
     history: list[dict] | None = None,
     timeout: float = 60.0,
-) -> str:
-    """Forward a message to the given agent and return its text reply.
+) -> RouteResult:
+    """Forward a message to the given agent and return its reply with updated history.
 
     :param agent_name: Key from ``AGENT_URLS`` (e.g. ``"news-agent"``).
     :param user_id: Telegram user ID passed through to the agent's /chat endpoint.
@@ -34,7 +42,7 @@ async def route(
     """
     base_url = AGENT_URLS.get(agent_name)
     if not base_url:
-        return f"Unknown agent: {agent_name}"
+        return RouteResult(reply=f"Unknown agent: {agent_name}", message_history=[])
 
     payload: dict[str, Any] = {
         "user_id": str(user_id),
@@ -45,6 +53,10 @@ async def route(
         try:
             response = await client.post(f"{base_url}/chat", json=payload)
             response.raise_for_status()
-            return response.json().get("reply", "")
+            data = response.json()
+            return RouteResult(
+                reply=data.get("reply", ""),
+                message_history=data.get("message_history", []),
+            )
         except httpx.HTTPError as exc:
-            return f"Error contacting {agent_name}: {exc}"
+            return RouteResult(reply=f"Error contacting {agent_name}: {exc}", message_history=[])

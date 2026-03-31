@@ -69,9 +69,17 @@ class BriefingAgent(BaseAgent):
             if memory_ctx:
                 prompt = f"{memory_ctx}\n\n{req.message}"
 
-            async with self.agent.run_mcp_servers():
-                result = await self.agent.run(prompt, message_history=message_history)
+            try:
+                async with self.agent.run_mcp_servers():
+                    result = await self.agent.run(prompt, message_history=message_history)
+            except Exception as exc:
+                logger.exception("Briefing agent MCP run failed: %s", exc)
+                return ChatResponse(
+                    reply="Sorry, the briefing could not be compiled right now. One or more data sources are unavailable. Please try again later.",
+                    message_history=[],
+                )
             reply = str(result.output)
+            serialized_history = ModelMessagesTypeAdapter.dump_python(result.new_messages(), mode="json")
 
             try:
                 await self.memory.add(
@@ -83,4 +91,4 @@ class BriefingAgent(BaseAgent):
                 )
             except Exception:
                 logger.debug("mem0 unavailable; skipping memory write.")
-            return ChatResponse(reply=reply)
+            return ChatResponse(reply=reply, message_history=serialized_history)
