@@ -1,4 +1,8 @@
-"""Tutor agent service entrypoint."""
+"""Tutor agent service entrypoint.
+
+Starts FastAPI (with /chat, /health, /mcp routes) via the BaseAgent scaffold.
+No scheduled task is configured in Phase 1 — the tutor is purely on-demand.
+"""
 
 from __future__ import annotations
 

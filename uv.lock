@@ -1991,6 +1991,7 @@ name = "personal-agents-tutor"
 version = "0.1.0"
 source = { virtual = "agents/tutor" }
 dependencies = [
+    { name = "ddgs" },
     { name = "httpx" },
     { name = "personal-agents-shared" },
     { name = "uvicorn", extra = ["standard"] },
@@ -1998,6 +1999,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ddgs", specifier = ">=0.1" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "personal-agents-shared", editable = "shared" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.42" },

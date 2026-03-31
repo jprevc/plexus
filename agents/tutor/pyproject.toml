@@ -6,6 +6,7 @@ dependencies = [
     "personal-agents-shared",
     "uvicorn[standard]>=0.42",
     "httpx>=0.28",
+    "ddgs>=0.1",
 ]
 
 [tool.uv]

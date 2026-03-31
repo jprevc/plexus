@@ -2,3 +2,6 @@ agent:
   name: tutor
   model: openai:gpt-4o
   telegram_notify: false
+
+tools:
+  youtube_api_key: "${YOUTUBE_API_KEY}"

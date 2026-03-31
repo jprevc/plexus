@@ -127,6 +127,7 @@ services:
     env_file: .env
     environment:
       MEM0_API_URL: http://mem0:8000
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
     ports:
       - "8005:8005"
     depends_on:
