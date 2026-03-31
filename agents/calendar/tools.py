@@ -2,57 +2,96 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime, timezone
 from typing import Any
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+
+logger = logging.getLogger(__name__)
 
 SCOPES = ["https://www.googleapis.com/auth/calendar"]
 
+# Module-level cache so we don't rebuild the client on every call.
+_service_cache: Any = None
 
-def _get_service():
-    key_file = os.environ["GOOGLE_SERVICE_ACCOUNT_FILE"]
+
+def _get_service() -> Any:
+    global _service_cache
+    if _service_cache is not None:
+        return _service_cache
+    key_file = os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", "")
+    if not key_file:
+        raise EnvironmentError("GOOGLE_SERVICE_ACCOUNT_FILE environment variable is not set.")
+    if not os.path.exists(key_file):
+        raise FileNotFoundError(
+            f"Service account key file not found: {key_file}. "
+            "Place service_account.json in agents/calendar/ and ensure the volume mount is correct."
+        )
     credentials = service_account.Credentials.from_service_account_file(key_file, scopes=SCOPES)
-    return build("calendar", "v3", credentials=credentials, cache_discovery=False)
+    _service_cache = build("calendar", "v3", credentials=credentials, cache_discovery=False)
+    return _service_cache
 
 
 def _calendar_id() -> str:
     return os.environ.get("GOOGLE_CALENDAR_ID", "primary")
 
 
-def list_events(max_results: int = 10, time_min: str | None = None) -> list[dict[str, Any]]:
+def _format_event(e: dict) -> dict[str, Any]:
+    """Extract the most useful fields from a raw Calendar API event object."""
+    return {
+        "id": e.get("id"),
+        "summary": e.get("summary"),
+        "start": e.get("start", {}).get("dateTime") or e.get("start", {}).get("date"),
+        "end": e.get("end", {}).get("dateTime") or e.get("end", {}).get("date"),
+        "location": e.get("location"),
+        "description": e.get("description"),
+        "status": e.get("status"),
+        "htmlLink": e.get("htmlLink"),
+    }
+
+
+def list_events(
+    max_results: int = 10,
+    time_min: str | None = None,
+    time_max: str | None = None,
+    query: str | None = None,
+) -> list[dict[str, Any]]:
     """List upcoming calendar events.
 
     :param max_results: Maximum number of events to return.
-    :param time_min: ISO-8601 start time filter; defaults to now.
+    :param time_min: ISO-8601 start time filter; defaults to now (UTC).
+    :param time_max: ISO-8601 end time filter; no upper bound if omitted.
+    :param query: Free-text search term to filter events by title/description.
     """
-    service = _get_service()
+    try:
+        service = _get_service()
+    except (EnvironmentError, FileNotFoundError) as exc:
+        return [{"error": str(exc)}]
+
     now = time_min or datetime.now(timezone.utc).isoformat()
-    events_result = (
-        service.events()
-        .list(
-            calendarId=_calendar_id(),
-            timeMin=now,
-            maxResults=max_results,
-            singleEvents=True,
-            orderBy="startTime",
-        )
-        .execute()
-    )
-    items = events_result.get("items", [])
-    return [
-        {
-            "id": e.get("id"),
-            "summary": e.get("summary"),
-            "start": e.get("start", {}).get("dateTime") or e.get("start", {}).get("date"),
-            "end": e.get("end", {}).get("dateTime") or e.get("end", {}).get("date"),
-            "location": e.get("location"),
-            "description": e.get("description"),
-        }
-        for e in items
-    ]
+    kwargs: dict[str, Any] = {
+        "calendarId": _calendar_id(),
+        "timeMin": now,
+        "maxResults": max_results,
+        "singleEvents": True,
+        "orderBy": "startTime",
+    }
+    if time_max:
+        kwargs["timeMax"] = time_max
+    if query:
+        kwargs["q"] = query
+
+    try:
+        events_result = service.events().list(**kwargs).execute()
+    except HttpError as exc:
+        logger.error("Google Calendar API error listing events: %s", exc)
+        return [{"error": f"Google Calendar API error: {exc}"}]
+
+    return [_format_event(e) for e in events_result.get("items", [])]
 
 
 def create_event(
@@ -70,16 +109,76 @@ def create_event(
     :param description: Optional event description.
     :param location: Optional location string.
     """
-    service = _get_service()
-    body = {
+    try:
+        service = _get_service()
+    except (EnvironmentError, FileNotFoundError) as exc:
+        return {"error": str(exc)}
+
+    body: dict[str, Any] = {
         "summary": summary,
         "start": {"dateTime": start},
         "end": {"dateTime": end},
-        "description": description,
-        "location": location,
     }
-    event = service.events().insert(calendarId=_calendar_id(), body=body).execute()
-    return {"id": event.get("id"), "htmlLink": event.get("htmlLink")}
+    if description:
+        body["description"] = description
+    if location:
+        body["location"] = location
+
+    try:
+        event = service.events().insert(calendarId=_calendar_id(), body=body).execute()
+        return {"id": event.get("id"), "htmlLink": event.get("htmlLink"), "summary": event.get("summary")}
+    except HttpError as exc:
+        logger.error("Google Calendar API error creating event: %s", exc)
+        return {"error": f"Google Calendar API error: {exc}"}
+
+
+def update_event(
+    event_id: str,
+    summary: str | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    description: str | None = None,
+    location: str | None = None,
+) -> dict[str, Any]:
+    """Update an existing calendar event (partial patch — only provided fields change).
+
+    :param event_id: The Google Calendar event ID.
+    :param summary: New event title (optional).
+    :param start: New ISO-8601 start datetime (optional).
+    :param end: New ISO-8601 end datetime (optional).
+    :param description: New description (optional).
+    :param location: New location (optional).
+    """
+    try:
+        service = _get_service()
+    except (EnvironmentError, FileNotFoundError) as exc:
+        return {"error": str(exc)}
+
+    patch: dict[str, Any] = {}
+    if summary is not None:
+        patch["summary"] = summary
+    if start is not None:
+        patch["start"] = {"dateTime": start}
+    if end is not None:
+        patch["end"] = {"dateTime": end}
+    if description is not None:
+        patch["description"] = description
+    if location is not None:
+        patch["location"] = location
+
+    if not patch:
+        return {"error": "No fields to update were provided."}
+
+    try:
+        event = (
+            service.events()
+            .patch(calendarId=_calendar_id(), eventId=event_id, body=patch)
+            .execute()
+        )
+        return {"id": event.get("id"), "htmlLink": event.get("htmlLink"), "summary": event.get("summary")}
+    except HttpError as exc:
+        logger.error("Google Calendar API error updating event %s: %s", event_id, exc)
+        return {"error": f"Google Calendar API error: {exc}"}
 
 
 def delete_event(event_id: str) -> dict[str, str]:
@@ -87,6 +186,14 @@ def delete_event(event_id: str) -> dict[str, str]:
 
     :param event_id: The Google Calendar event ID.
     """
-    service = _get_service()
-    service.events().delete(calendarId=_calendar_id(), eventId=event_id).execute()
-    return {"deleted": event_id}
+    try:
+        service = _get_service()
+    except (EnvironmentError, FileNotFoundError) as exc:
+        return {"error": str(exc)}
+
+    try:
+        service.events().delete(calendarId=_calendar_id(), eventId=event_id).execute()
+        return {"deleted": event_id}
+    except HttpError as exc:
+        logger.error("Google Calendar API error deleting event %s: %s", event_id, exc)
+        return {"error": f"Google Calendar API error: {exc}"}
