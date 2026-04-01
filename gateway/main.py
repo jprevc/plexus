@@ -141,7 +141,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     result = await route(agent_name, user_id=user_id, message=text, history=history)
     if result.message_history:
         await session.set_history(user_id, agent_name, result.message_history)
-    await update.message.reply_text(result.reply)
+    await update.message.reply_text(result.reply, parse_mode="Markdown")
 
 
 def main() -> None:
