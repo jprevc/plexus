@@ -12,9 +12,9 @@ from ddgs import DDGS
 
 async def fetch_top_headlines(
     query: str = "",
-    category: str = "technology",
+    category: str = None,
     country: str = "us",
-    page_size: int = 5,
+    page_size: int = 10,
 ) -> list[dict[str, Any]]:
     """Fetch top headlines from NewsAPI.
 
@@ -38,7 +38,8 @@ async def fetch_top_headlines(
     if query:
         params["q"] = query
     else:
-        params["category"] = category
+        if category:
+            params["category"] = category
         params["country"] = country
 
     url = "https://newsapi.org/v2/top-headlines" if not query else "https://newsapi.org/v2/everything"

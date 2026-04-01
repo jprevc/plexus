@@ -24,14 +24,15 @@ class NewsAgent(BaseAgent):
 
     def _register_tools(self) -> None:
         @self.agent.tool_plain
-        async def get_headlines(query: str = "", category: str = "technology") -> list[dict]:
+        async def get_headlines(query: str = "", category: str = None, page_size: int=10) -> list[dict]:
             """Fetch the latest news headlines from NewsAPI.
 
             :param query: Optional search keywords. Searches all articles when provided.
             :param category: News category when no query is given (technology, business,
                 health, science, sports, entertainment).
+            :param page_size: Maximum number of articles to return.
             """
-            return await fetch_top_headlines(query=query, category=category)
+            return await fetch_top_headlines(query=query, category=category, page_size=page_size)
 
         @self.agent.tool_plain
         async def search_web(query: str, max_results: int = 5) -> list[dict]:
