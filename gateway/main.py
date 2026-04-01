@@ -19,6 +19,7 @@ import logging
 import os
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import NetworkError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -32,7 +33,10 @@ from router import AGENT_URLS, route
 from session import AGENT_COMMANDS, SessionManager
 from shared.observability import configure_logfire
 
-configure_logfire("gateway")
+configure_logfire(
+    "gateway",
+    httpx_excluded_urls=[r"https://api\.telegram\.org/bot[^/]+/getUpdates"],
+)
 logger = logging.getLogger(__name__)
 
 session = SessionManager()
@@ -119,6 +123,13 @@ async def callback_query_handler(update: Update, context: ContextTypes.DEFAULT_T
         await query.edit_message_text(f"Switched to *{agent_key}* agent.", parse_mode="Markdown")
 
 
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if isinstance(context.error, NetworkError):
+        logger.warning("Transient network error (will retry): %s", context.error)
+    else:
+        logger.exception("Unhandled exception", exc_info=context.error)
+
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_allowed(update):
         return
@@ -146,6 +157,7 @@ def main() -> None:
     app.add_handler(CommandHandler("home", cmd_home))
     app.add_handler(CallbackQueryHandler(callback_query_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_error_handler(error_handler)
 
     logger.info("Gateway bot started.")
     app.run_polling()
