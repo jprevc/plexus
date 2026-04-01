@@ -11,8 +11,10 @@ import logging
 import uvicorn
 
 from agent import NewsAgent
+from shared.observability import configure_logfire
 from shared.telegram import send_message
 
+configure_logfire("news")
 logger = logging.getLogger(__name__)
 
 

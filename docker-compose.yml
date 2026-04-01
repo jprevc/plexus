@@ -84,6 +84,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       REDIS_URL: redis://redis:6379
       NEWS_AGENT_URL: http://news-agent:8001
       CALENDAR_AGENT_URL: http://calendar-agent:8002
@@ -117,6 +118,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
     ports:
       - "8001:8001"
@@ -131,6 +133,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
     volumes:
       - ./agents/calendar/service_account.json:/app/service_account.json:ro
@@ -147,6 +150,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
     volumes:
       - todo_data:/app/data
@@ -163,6 +167,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
       NEWS_AGENT_MCP_URL: http://news-agent:8001/mcp/
       CALENDAR_AGENT_MCP_URL: http://calendar-agent:8002/mcp/
@@ -186,6 +191,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
     ports:
@@ -201,6 +207,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

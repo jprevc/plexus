@@ -5,6 +5,9 @@ from __future__ import annotations
 import uvicorn
 
 from agent import ConfigAgent
+from shared.observability import configure_logfire
+
+configure_logfire("config-agent")
 
 
 def create_app():

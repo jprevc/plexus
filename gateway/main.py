@@ -30,8 +30,9 @@ from telegram.ext import (
 
 from router import AGENT_URLS, route
 from session import AGENT_COMMANDS, SessionManager
+from shared.observability import configure_logfire
 
-logging.basicConfig(level=logging.INFO)
+configure_logfire("gateway")
 logger = logging.getLogger(__name__)
 
 session = SessionManager()

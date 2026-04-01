@@ -26,6 +26,8 @@ from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 
+import logfire
+
 from shared.config import AgentConfig
 from shared.memory import Memory
 
@@ -118,6 +120,7 @@ class BaseAgent:
         app = FastAPI(title=f"{self.config.agent.name}-agent", lifespan=lifespan)
         self._register_routes(app)
         app.mount("/mcp", mcp_asgi)
+        logfire.instrument_fastapi(app)
         return app
 
     def _register_routes(self, app: FastAPI) -> None:
