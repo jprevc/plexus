@@ -1,9 +1,10 @@
-"""News agent tools: NewsAPI fetch, DuckDuckGo web search, and article text extraction."""
+"""News agent tools: NewsAPI fetch, DuckDuckGo web search, article text extraction, and RSS feeds."""
 
 from __future__ import annotations
 
 import os
 import re
+import xml.etree.ElementTree as ET
 from typing import Any
 
 import httpx
@@ -118,6 +119,82 @@ async def fetch_article_text(url: str, max_chars: int = 3000) -> dict[str, Any]:
         return {"url": url, "title": title, "text": text[:max_chars]}
     except Exception as exc:
         return {"url": url, "error": f"Failed to fetch article: {exc}"}
+
+
+async def fetch_rss_feed(url: str, max_items: int = 10) -> list[dict[str, Any]]:
+    """Fetch and parse an RSS feed, returning a list of article dicts.
+
+    Returns a list of dicts with keys: title, description, url, publishedAt, source.
+
+    :param url: URL of the RSS feed to fetch.
+    :param max_items: Maximum number of items to return.
+    """
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        )
+    }
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+            response = await client.get(url, headers=headers)
+            response.raise_for_status()
+            raw_xml = response.text
+    except Exception as exc:
+        return [{"error": f"Failed to fetch RSS feed: {exc}"}]
+
+    try:
+        root = ET.fromstring(raw_xml)
+    except ET.ParseError as exc:
+        return [{"error": f"Failed to parse RSS feed XML: {exc}"}]
+
+    # Support both RSS (<channel><item>) and Atom (<feed><entry>) formats
+    ns: dict[str, str] = {}
+    channel = root.find("channel")
+    if channel is not None:
+        source_name = _et_text(channel.find("title"))
+        items = channel.findall("item")[:max_items]
+    else:
+        # Atom feed
+        atom_ns = "http://www.w3.org/2005/Atom"
+        ns = {"atom": atom_ns}
+        source_name = _et_text(root.find("atom:title", ns))
+        items = root.findall("atom:entry", ns)[:max_items]
+
+    results: list[dict[str, Any]] = []
+    for item in items:
+        if ns:
+            title = _et_text(item.find("atom:title", ns))
+            desc = _et_text(item.find("atom:summary", ns)) or _et_text(item.find("atom:content", ns))
+            link_el = item.find("atom:link", ns)
+            link = link_el.get("href", "") if link_el is not None else ""
+            pub = _et_text(item.find("atom:updated", ns)) or _et_text(item.find("atom:published", ns))
+        else:
+            title = _et_text(item.find("title"))
+            desc = _et_text(item.find("description"))
+            link = _et_text(item.find("link")) or _et_text(item.find("guid"))
+            pub = _et_text(item.find("pubDate"))
+
+        if desc:
+            desc = re.sub(r"<[^>]+>", " ", desc)
+            desc = re.sub(r"\s+", " ", desc).strip()
+
+        results.append({
+            "title": title,
+            "description": desc,
+            "url": link,
+            "publishedAt": pub,
+            "source": source_name,
+        })
+
+    return results
+
+
+def _et_text(el: ET.Element | None) -> str:
+    """Return stripped text of an ElementTree element, or empty string if None."""
+    if el is None:
+        return ""
+    return (el.text or "").strip()
 
 
 def _extract_tag(html: str, tag: str) -> str:

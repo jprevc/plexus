@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from shared.base_agent import BaseAgent
-from tools import fetch_article_text, fetch_top_headlines, web_search
+from tools import fetch_article_text, fetch_rss_feed, fetch_top_headlines, web_search
 
 
 class NewsAgent(BaseAgent):
@@ -14,12 +14,20 @@ class NewsAgent(BaseAgent):
         self._register_tools()
 
     def _static_system_prompt(self) -> str:
+        rss_feeds = self.config.tools.get("rss_feeds", [])
+        rss_hint = ""
+        if rss_feeds:
+            feed_list = ", ".join(rss_feeds)
+            rss_hint = (
+                f" You also have access to configured RSS feeds ({feed_list}); "
+                "use get_rss_feed to fetch them when the user asks for local or regional news."
+            )
         return (
             "You are a personal news assistant. "
             "Fetch relevant articles, summarise them concisely, and highlight the most important points. "
             "Respect the user's topic preferences stored in memory. "
             "When asked for news, always fetch headlines first, then optionally fetch full article text "
-            "for deeper summaries. Use web search for topics not covered by NewsAPI."
+            f"for deeper summaries. Use web search for topics not covered by NewsAPI.{rss_hint}"
         )
 
     def _register_tools(self) -> None:
@@ -56,6 +64,19 @@ class NewsAgent(BaseAgent):
             :param url: URL of the article to fetch.
             """
             return await fetch_article_text(url=url)
+
+        @self.agent.tool_plain
+        async def get_rss_feed(url: str, max_items: int = 10) -> list[dict]:
+            """Fetch and parse an RSS feed by URL.
+
+            Use this to retrieve news from configured RSS sources or any RSS/Atom feed.
+            Returns a list of articles with title, description, url, publishedAt, and source.
+
+            :param url: URL of the RSS or Atom feed.
+            :param max_items: Maximum number of items to return (1–20).
+            """
+            max_items = min(max(1, max_items), 20)
+            return await fetch_rss_feed(url=url, max_items=max_items)
 
     def _register_mcp_tools(self) -> None:
         """Expose targeted MCP tools for peer agents (e.g. briefing agent)."""
