@@ -7,6 +7,7 @@ dependencies = [
     "uvicorn[standard]>=0.42",
     "httpx>=0.28",
     "ddgs>=0.1",
+    "pyyaml>=6.0",
 ]
 
 [tool.uv]

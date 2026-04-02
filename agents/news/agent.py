@@ -5,7 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from shared.base_agent import BaseAgent
-from tools import fetch_article_text, fetch_rss_feed, fetch_top_headlines, web_search
+from tools import (
+    discover_rss_feeds,
+    fetch_article_text,
+    fetch_rss_feed,
+    fetch_top_headlines,
+    web_search,
+)
 
 
 class NewsAgent(BaseAgent):
@@ -15,19 +21,27 @@ class NewsAgent(BaseAgent):
 
     def _static_system_prompt(self) -> str:
         rss_feeds = self.config.tools.get("rss_feeds", [])
-        rss_hint = ""
+        pinned_hint = ""
         if rss_feeds:
             feed_list = ", ".join(rss_feeds)
-            rss_hint = (
-                f" You also have access to configured RSS feeds ({feed_list}); "
-                "use get_rss_feed to fetch them when the user asks for local or regional news."
+            pinned_hint = (
+                f" Pinned RSS feeds configured for this user: {feed_list}."
+                " Always fetch these when the user asks for local or regional news."
             )
         return (
             "You are a personal news assistant. "
             "Fetch relevant articles, summarise them concisely, and highlight the most important points. "
             "Respect the user's topic preferences stored in memory. "
             "When asked for news, always fetch headlines first, then optionally fetch full article text "
-            f"for deeper summaries. Use web search for topics not covered by NewsAPI.{rss_hint}"
+            "for deeper summaries. Use web search for topics not covered by NewsAPI."
+            f"{pinned_hint}"
+            " You also have access to a global RSS feed catalog covering ~200 countries."
+            " Use find_rss_feeds to discover feed URLs by country and/or category"
+            " (e.g. country='Slovenia', category='Local News'), then call get_rss_feed"
+            " on the returned URLs to fetch actual articles."
+            " Available categories: 'Local News', 'Politics & Society',"
+            " 'Business & Economy', 'Science & Technology', 'Sports',"
+            " 'Lifestyle & Culture', 'World / International', 'Opinion'."
         )
 
     def _register_tools(self) -> None:
@@ -77,6 +91,35 @@ class NewsAgent(BaseAgent):
             """
             max_items = min(max(1, max_items), 20)
             return await fetch_rss_feed(url=url, max_items=max_items)
+
+        @self.agent.tool_plain
+        def find_rss_feeds(
+            country: str = "",
+            category: str = "",
+            max_results: int = 10,
+        ) -> list[dict]:
+            """Discover RSS feed URLs from the global catalog by country and/or category.
+
+            Use this BEFORE calling get_rss_feed when the user asks for regional or
+            country-specific news. Returns a list of matching feeds; then call
+            get_rss_feed on the most relevant URL(s).
+
+            The catalog covers ~200 countries. Category names to use:
+            'Local News', 'Politics & Society', 'Business & Economy',
+            'Science & Technology', 'Sports', 'Lifestyle & Culture',
+            'World / International', 'Opinion'.
+
+            :param country: Country name or partial name (e.g. 'Slovenia', 'Germany').
+                            Leave empty to search all countries.
+            :param category: Category filter. Leave empty to return all categories.
+            :param max_results: Maximum number of feed entries to return (1–50).
+            :returns: List of dicts with 'country', 'category', 'url' keys.
+            """
+            return discover_rss_feeds(
+                country=country,
+                category=category,
+                max_results=max_results,
+            )
 
     def _register_mcp_tools(self) -> None:
         """Expose targeted MCP tools for peer agents (e.g. briefing agent)."""
