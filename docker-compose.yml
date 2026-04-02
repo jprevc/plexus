@@ -136,7 +136,7 @@ services:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
     volumes:
-      - ./agents/calendar/service_account.json:/app/service_account.json:ro
+      - ./agents/calendar/token.json:/app/token.json
     ports:
       - "8002:8002"
     depends_on:

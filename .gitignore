@@ -5,6 +5,8 @@
 .mypy_cache/
 .ruff_cache/
 agents/calendar/service_account.json
+agents/calendar/token.json
+agents/calendar/client_secrets.json
 infra/qdrant/storage/
 infra/neo4j/data/
 .idea

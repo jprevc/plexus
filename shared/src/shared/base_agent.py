@@ -14,7 +14,10 @@ registers its own tools on self.agent (PydanticAI) and/or self.mcp (FastMCP).
 from __future__ import annotations
 
 import logging
+import os
+import zoneinfo
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import AsyncIterator, Callable
 
@@ -72,16 +75,36 @@ class BaseAgent:
         return f"You are the {self.config.agent.name} agent."
 
     async def _dynamic_system_prompt(self, user_id: str | int, query: str) -> str:
-        """Return memory context to prepend to the system prompt at runtime."""
+        """Return runtime context (date, user info, memory) to prepend to the system prompt."""
+        tz_name = os.environ.get("USER_TIMEZONE", "UTC")
+        try:
+            tz = zoneinfo.ZoneInfo(tz_name)
+        except (KeyError, zoneinfo.ZoneInfoNotFoundError):
+            tz = timezone.utc
+            tz_name = "UTC"
+
+        now = datetime.now(tz)
+        parts = [f"Current date and time: {now.strftime('%A, %B %d, %Y, %H:%M')} ({tz_name})."]
+
+        user_name = os.environ.get("USER_NAME", "")
+        if user_name:
+            parts.append(f"User's name: {user_name}.")
+
+        locale = os.environ.get("USER_LOCALE", "")
+        if locale:
+            parts.append(f"User's locale: {locale}.")
+
         try:
             memories = await self.memory.search(query, user_id=user_id)
         except Exception:
             logger.debug("mem0 unavailable; skipping memory context.")
-            return ""
-        if not memories:
-            return ""
-        facts = "\n".join(f"- {m.get('memory', '')}" for m in memories)
-        return f"\n\n## Remembered user preferences\n{facts}"
+            memories = []
+
+        if memories:
+            facts = "\n".join(f"- {m.get('memory', '')}" for m in memories)
+            parts.append(f"\n## Remembered user preferences\n{facts}")
+
+        return "\n".join(parts)
 
     # ------------------------------------------------------------------
     # MCP server

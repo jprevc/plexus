@@ -1,4 +1,4 @@
-"""Calendar agent: manages Google Calendar via a service account."""
+"""Calendar agent: manages Google Calendar via OAuth2 user credentials."""
 
 from __future__ import annotations
 

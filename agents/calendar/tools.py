@@ -1,13 +1,15 @@
-"""Google Calendar tools using a service account (no OAuth expiry)."""
+"""Google Calendar tools using OAuth2 user credentials."""
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import datetime, timezone
 from typing import Any
 
-from google.oauth2 import service_account
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
@@ -15,7 +17,6 @@ logger = logging.getLogger(__name__)
 
 SCOPES = ["https://www.googleapis.com/auth/calendar"]
 
-# Module-level cache so we don't rebuild the client on every call.
 _service_cache: Any = None
 
 
@@ -23,16 +24,25 @@ def _get_service() -> Any:
     global _service_cache
     if _service_cache is not None:
         return _service_cache
-    key_file = os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", "")
-    if not key_file:
-        raise EnvironmentError("GOOGLE_SERVICE_ACCOUNT_FILE environment variable is not set.")
-    if not os.path.exists(key_file):
+
+    token_file = os.environ.get("GOOGLE_TOKEN_FILE", "")
+    if not token_file:
+        raise EnvironmentError("GOOGLE_TOKEN_FILE environment variable is not set.")
+    if not os.path.exists(token_file):
         raise FileNotFoundError(
-            f"Service account key file not found: {key_file}. "
-            "Place service_account.json in agents/calendar/ and ensure the volume mount is correct."
+            f"OAuth token file not found: {token_file}. "
+            "Run get_credentials.py first to generate token.json, "
+            "then mount it into the container."
         )
-    credentials = service_account.Credentials.from_service_account_file(key_file, scopes=SCOPES)
-    _service_cache = build("calendar", "v3", credentials=credentials, cache_discovery=False)
+
+    creds = Credentials.from_authorized_user_file(token_file, SCOPES)
+
+    if creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+        with open(token_file, "w") as f:
+            f.write(creds.to_json())
+
+    _service_cache = build("calendar", "v3", credentials=creds, cache_discovery=False)
     return _service_cache
 
 

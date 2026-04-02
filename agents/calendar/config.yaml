@@ -4,5 +4,5 @@ agent:
   telegram_notify: false
 
 tools:
-  google_service_account_file: "${GOOGLE_SERVICE_ACCOUNT_FILE}"
+  google_token_file: "${GOOGLE_TOKEN_FILE}"
   google_calendar_id: "${GOOGLE_CALENDAR_ID}"
