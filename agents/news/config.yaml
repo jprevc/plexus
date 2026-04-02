@@ -5,6 +5,5 @@ agent:
   telegram_notify: true
 
 tools:
-  news_api_key: "${NEWS_API_KEY}"
   rss_feeds:
     - "https://img.rtvslo.si/feeds/00.xml"
