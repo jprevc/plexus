@@ -75,7 +75,7 @@ class NewsAgent(BaseAgent):
 
         @self.agent.tool_plain
         def find_rss_feeds(
-            country: str = "",
+            country: str,
             category: str = "",
             max_results: int = 10,
         ) -> list[dict]:
@@ -90,8 +90,7 @@ class NewsAgent(BaseAgent):
             'Science & Technology', 'Sports', 'Lifestyle & Culture',
             'World / International', 'Opinion'.
 
-            :param country: Country name or partial name (e.g. 'Slovenia', 'Germany').
-                            Leave empty to search all countries.
+            :param country: Country name or partial name (e.g. 'Slovenia', 'Germany', 'United States').
             :param category: Category filter. Leave empty to return all categories.
             :param max_results: Maximum number of feed entries to return (1–50).
             :returns: List of dicts with 'country', 'category', 'url' keys.

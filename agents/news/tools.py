@@ -43,7 +43,7 @@ def _load_feed_catalog() -> dict[str, dict[str, list[str]]]:
 
 
 def discover_rss_feeds(
-    country: str = "",
+    country: str,
     category: str = "",
     max_results: int = 10,
 ) -> list[dict[str, str]]:
@@ -70,7 +70,7 @@ def discover_rss_feeds(
 
     results: list[dict[str, str]] = []
     for ctry, categories in catalog.items():
-        if country_lower and country_lower not in ctry.lower():
+        if country_lower not in ctry.lower():
             continue
         for cat, urls in categories.items():
             if category_lower and category_lower not in cat.lower():
