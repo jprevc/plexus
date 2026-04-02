@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from shared.base_agent import BaseAgent
-from tools import discover_rss_feeds, fetch_article_text, fetch_rss_feed, web_search
+from tools import discover_rss_feeds, fetch_article_text, fetch_rss_feed
 
 
 class NewsAgent(BaseAgent):
@@ -28,8 +28,7 @@ class NewsAgent(BaseAgent):
             "Respect the user's topic preferences stored in memory. "
             "Use find_rss_feeds to discover feed URLs by country and/or category, "
             "then call get_rss_feed on the returned URLs to fetch articles. "
-            "Use get_article_text to retrieve the full body of an article when a deeper summary is needed. "
-            "Use search_web for very recent events or topics not well covered by RSS feeds."
+            "Use get_article_text to retrieve the full body of an article when a deeper summary is needed."
             f"{pinned_hint}"
             " Global RSS feed catalog covers ~200 countries."
             " Available categories: 'Local News', 'Politics & Society',"
@@ -38,18 +37,6 @@ class NewsAgent(BaseAgent):
         )
 
     def _register_tools(self) -> None:
-        @self.agent.tool_plain
-        async def search_web(query: str, max_results: int = 5) -> list[dict]:
-            """Search the web for news and information using DuckDuckGo.
-
-            Use this for very recent events or topics not well covered by RSS feeds.
-
-            :param query: Search query string.
-            :param max_results: Maximum number of results to return (1–10).
-            """
-            max_results = min(max(1, max_results), 10)
-            return await web_search(query=query, max_results=max_results)
-
         @self.agent.tool_plain
         async def get_article_text(url: str) -> dict:
             """Fetch and extract the full text of a web article.
