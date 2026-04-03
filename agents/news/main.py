@@ -26,8 +26,7 @@ def create_app():
         try:
             result = await news_agent.agent.run(
                 "Give me a brief morning news digest covering the events that are currently relevant in the world. "
-                "Use find_rss_feeds with to discover feeds, "
-                "fetch articles from 2-3 of them, and summarise the top 5 stories "
+                "Fetch articles from the pinned RSS feeds and summarise the top 5 stories "
                 "in 1-2 sentences each."
             )
             await send_message(str(result.output))

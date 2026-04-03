@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from shared.base_agent import BaseAgent
-from tools import discover_rss_feeds, fetch_article_text, fetch_rss_feed
+from tools import fetch_article_text, fetch_rss_feed
 
 
 class NewsAgent(BaseAgent):
@@ -26,14 +26,9 @@ class NewsAgent(BaseAgent):
             "You are a personal news assistant. "
             "Fetch relevant articles, summarise them concisely, and highlight the most important points. "
             "Respect the user's topic preferences stored in memory. "
-            "Use find_rss_feeds to discover feed URLs by country and/or category, "
-            "then call get_rss_feed on the returned URLs to fetch articles. "
+            "Call get_rss_feed on RSS/Atom feed URLs to fetch articles. "
             "Use get_article_text to retrieve the full body of an article when a deeper summary is needed."
             f"{pinned_hint}"
-            " Global RSS feed catalog covers ~200 countries."
-            " Available categories: 'Local News', 'Politics & Society',"
-            " 'Business & Economy', 'Science & Technology', 'Sports',"
-            " 'Lifestyle & Culture', 'World / International', 'Opinion'."
         )
 
     def _register_tools(self) -> None:
@@ -60,34 +55,6 @@ class NewsAgent(BaseAgent):
             max_items = min(max(1, max_items), 20)
             return await fetch_rss_feed(url=url, max_items=max_items)
 
-        @self.agent.tool_plain
-        def find_rss_feeds(
-            country: str,
-            category: str = "",
-            max_results: int = 10,
-        ) -> list[dict]:
-            """Discover RSS feed URLs from the global catalog by country and/or category.
-
-            Use this BEFORE calling get_rss_feed when the user asks for regional or
-            country-specific news. Returns a list of matching feeds; then call
-            get_rss_feed on the most relevant URL(s).
-
-            The catalog covers ~200 countries. Category names to use:
-            'Local News', 'Politics & Society', 'Business & Economy',
-            'Science & Technology', 'Sports', 'Lifestyle & Culture',
-            'World / International', 'Opinion'.
-
-            :param country: Country name or partial name (e.g. 'Slovenia', 'Germany', 'United States').
-            :param category: Category filter. Leave empty to return all categories.
-            :param max_results: Maximum number of feed entries to return (1–50).
-            :returns: List of dicts with 'country', 'category', 'url' keys.
-            """
-            return discover_rss_feeds(
-                country=country,
-                category=category,
-                max_results=max_results,
-            )
-
     def _register_mcp_tools(self) -> None:
         """Expose targeted MCP tools for peer agents (e.g. briefing agent)."""
 
@@ -96,41 +63,33 @@ class NewsAgent(BaseAgent):
         @self.mcp.tool(
             name="get_news_summary",
             description=(
-                "Return a short summary of the latest news from RSS feeds. "
-                "Optionally filter by country and/or category."
+                "Return a short summary of the latest news from the user's "
+                "pinned RSS feeds."
             ),
         )
         async def mcp_get_news_summary(
-            country: str = "",
-            category: str = "Science & Technology",
             max_articles: int = 3,
         ) -> str:
-            """Discover feeds for the given country/category and return a formatted summary.
+            """Fetch pinned RSS feeds and return a formatted summary.
 
-            :param country: Country name (e.g. 'Slovenia'). Empty = international feeds.
-            :param category: Feed category (e.g. 'Science & Technology', 'Local News').
-            :param max_articles: Number of articles to include (1–10).
+            :param max_articles: Number of articles to include per feed (1–10).
             """
             max_articles = min(max(1, max_articles), 10)
-            feeds = discover_rss_feeds(country=country, category=category, max_results=3)
-            if not feeds:
-                return f"No RSS feeds found for country='{country}' category='{category}'."
+            feed_urls: list[str] = self.config.tools.get("rss_feeds", [])
+            if not feed_urls:
+                return "No RSS feeds configured."
 
             lines: list[str] = []
-            for feed in feeds:
-                articles = await fetch_rss_feed(url=feed["url"], max_items=max_articles)
+            for url in feed_urls:
+                articles = await fetch_rss_feed(url=url, max_items=max_articles)
                 for a in articles:
                     if "error" in a:
                         continue
                     title = a.get("title") or "No title"
                     desc = a.get("description") or ""
-                    source = a.get("source") or feed["country"]
+                    source = a.get("source") or url
                     lines.append(f"**{title}** ({source})")
                     if desc:
                         lines.append(f"  {desc[:200]}")
-                    if len(lines) >= max_articles * 2:
-                        break
-                if len(lines) >= max_articles * 2:
-                    break
 
             return "\n".join(lines) if lines else "No articles retrieved."

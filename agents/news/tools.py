@@ -4,83 +4,10 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
-from pathlib import Path
 from typing import Any
 
 import httpx
-import yaml
 from ddgs import DDGS
-
-# ---------------------------------------------------------------------------
-# Feed catalog – loaded once and cached in memory
-# ---------------------------------------------------------------------------
-
-_CATALOG_PATH = Path(__file__).parent / "feed_catalog.yaml"
-
-# { "Country Name": { "Category Name": ["url1", "url2", ...] } }
-_feed_catalog: dict[str, dict[str, list[str]]] | None = None
-
-
-def _load_feed_catalog() -> dict[str, dict[str, list[str]]]:
-    """Load the RSS feed catalog from the local YAML file (cached after first load)."""
-    global _feed_catalog
-    if _feed_catalog is None:
-        with _CATALOG_PATH.open(encoding="utf-8") as fh:
-            raw = yaml.safe_load(fh)
-        # Normalise: keys are already "Country" → "Category" → [urls]
-        # Some values may be None if a section is empty in the YAML.
-        catalog: dict[str, dict[str, list[str]]] = {}
-        for country, categories in (raw or {}).items():
-            if not isinstance(categories, dict):
-                continue
-            catalog[str(country)] = {
-                str(cat): list(urls)
-                for cat, urls in categories.items()
-                if isinstance(urls, list)
-            }
-        _feed_catalog = catalog
-    return _feed_catalog
-
-
-def discover_rss_feeds(
-    country: str,
-    category: str = "",
-    max_results: int = 10,
-) -> list[dict[str, str]]:
-    """Query the local RSS feed catalog and return matching feed entries.
-
-    The catalog contains feeds for ~200 countries organised by category
-    (e.g. 'Local News', 'Politics & Society', 'Science & Technology',
-    'Business & Economy', 'Sports', 'Lifestyle & Culture',
-    'World / International', 'Opinion').
-
-    Matching is case-insensitive and uses substring matching so partial
-    names work (e.g. country='sloven' matches 'Slovenia').
-
-    :param country: Country name filter (empty = all countries).
-    :param category: Category filter (empty = all categories).
-    :param max_results: Maximum number of feed entries to return (1–50).
-    :returns: List of dicts with keys 'country', 'category', 'url'.
-    """
-    catalog = _load_feed_catalog()
-    max_results = min(max(1, max_results), 50)
-
-    country_lower = country.strip().lower()
-    category_lower = category.strip().lower()
-
-    results: list[dict[str, str]] = []
-    for ctry, categories in catalog.items():
-        if country_lower not in ctry.lower():
-            continue
-        for cat, urls in categories.items():
-            if category_lower and category_lower not in cat.lower():
-                continue
-            for url in urls:
-                results.append({"country": ctry, "category": cat, "url": url})
-                if len(results) >= max_results:
-                    return results
-
-    return results
 
 
 async def web_search(query: str, max_results: int = 5) -> list[dict[str, Any]]:
