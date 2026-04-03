@@ -79,14 +79,18 @@ class NewsAgent(BaseAgent):
         return providers
 
     def _static_system_prompt(self) -> str:
-        rss_feeds = self.config.tools.get("rss_feeds", [])
+        rss_feeds: list[dict[str, str]] = self.config.tools.get("rss_feeds", [])
         pinned_hint = ""
         if rss_feeds:
-            feed_list = ", ".join(rss_feeds)
-            pinned_hint = (
-                f" Pinned RSS feeds for this user: {feed_list}."
-                " Always fetch these when the user asks for local or regional news."
-            )
+            lines = ["\nPinned RSS feeds (always fetch these for local or regional news):"]
+            for feed in rss_feeds:
+                url = feed.get("url", "")
+                description = feed.get("description", "")
+                if description:
+                    lines.append(f"  - {url}: {description}")
+                else:
+                    lines.append(f"  - {url}")
+            pinned_hint = "\n".join(lines)
         provider_hint = ""
         if self._providers:
             lines = [
@@ -189,12 +193,13 @@ class NewsAgent(BaseAgent):
             :param max_articles: Number of articles to include per feed (1–10).
             """
             max_articles = min(max(1, max_articles), 10)
-            feed_urls: list[str] = self.config.tools.get("rss_feeds", [])
-            if not feed_urls:
+            feed_entries: list[dict[str, str]] = self.config.tools.get("rss_feeds", [])
+            if not feed_entries:
                 return "No RSS feeds configured."
 
             lines: list[str] = []
-            for url in feed_urls:
+            for entry in feed_entries:
+                url = entry.get("url", "")
                 articles = await fetch_rss_feed(url=url, max_items=max_articles)
                 for a in articles:
                     if "error" in a:

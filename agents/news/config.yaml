@@ -6,7 +6,26 @@ agent:
 
 tools:
   rss_feeds:
-    - "https://img.rtvslo.si/feeds/00.xml"
+    - url: "https://img.rtvslo.si/feeds/00.xml"
+      description: "Slovenian national news (RTVSLO). Covers all published news."
+    - url: "https://img.rtvslo.si/feeds/01.xml"
+      description: "Slovenian national news (RTVSLO). Covers only local news related to Slovenia."
+    - url: "https://img.rtvslo.si/feeds/02.xml"
+      description: "Slovenian national news (RTVSLO). Covers news related to the entire world."
+    - url: "https://img.rtvslo.si/feeds/16.xml"
+      description: "Slovenian national news (RTVSLO). Covers news related to the European Union."
+    - url: "https://img.rtvslo.si/feeds/04.xml"
+      description: "Slovenian national news (RTVSLO). Covers news related to the economy."
+    - url: "https://img.rtvslo.si/feeds/12.xml"
+      description: "Slovenian national news (RTVSLO). Covers news related to the environment."
+    - url: "https://img.rtvslo.si/feeds/09.xml"
+      description: "Slovenian national news (RTVSLO). Covers news related to science and technology."
+    - url: "https://img.rtvslo.si/feeds/03.xml"
+      description: "Slovenian national news (RTVSLO). Covers news related to sports."
+    - url: "https://img.rtvslo.si/feeds/06.xml"
+      description: "Slovenian national news (RTVSLO). Covers news related to entertainment."
+    - url: "https://img.rtvslo.si/feeds/05.xml"
+      description: "Slovenian national news (RTVSLO). Covers news related to culture."
   news_providers:
     - name: newsdata
       daily_limit: 200
