@@ -52,8 +52,6 @@ cd agents/news && uv run python main.py
 | `/todo` | Switch to TODO agent |
 | `/briefing` | Switch to Briefing agent |
 | `/tutor` | Switch to Tutor agent |
-| `/config` | Switch to Config agent |
-
 ## Architecture
 
 See the architecture plan for full details. Key design points:

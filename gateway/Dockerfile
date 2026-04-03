@@ -17,8 +17,6 @@ COPY agents/calendar/pyproject.toml agents/calendar/pyproject.toml
 COPY agents/todo/pyproject.toml agents/todo/pyproject.toml
 COPY agents/briefing/pyproject.toml agents/briefing/pyproject.toml
 COPY agents/tutor/pyproject.toml agents/tutor/pyproject.toml
-COPY agents/config_agent/pyproject.toml agents/config_agent/pyproject.toml
-
 # Install dependencies from lockfile (cached layer)
 COPY uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \

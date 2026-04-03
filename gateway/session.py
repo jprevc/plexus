@@ -16,7 +16,6 @@ AGENT_COMMANDS = {
     "todo": "todo-agent",
     "briefing": "briefing-agent",
     "tutor": "tutor-agent",
-    "config": "config-agent",
 }
 DEFAULT_AGENT = "news-agent"
 SESSION_TTL = 60 * 60 * 24 * 7  # 1 week

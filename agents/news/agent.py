@@ -33,13 +33,11 @@ class NewsAgent(BaseAgent):
         self._providers: dict[str, tuple[NewsProvider, str]] = {}
         super().__init__(Path(__file__).parent / "config.yaml")
         self._providers = self._build_providers()
-        self._rebuild_system_prompt()
-        self._register_tools()
+        self.agent = self._build_agent()
+        self._register_all_tools()
 
-    def _rebuild_system_prompt(self) -> None:
-        """Re-apply the system prompt now that providers are available."""
-        if self._providers:
-            self.agent = self._build_agent()
+    def _on_config_reloaded(self) -> None:
+        self._providers = self._build_providers()
 
     def _build_providers(self) -> dict[str, tuple[NewsProvider, str]]:
         """Build a mapping of provider name -> (instance, description)."""

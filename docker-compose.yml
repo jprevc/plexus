@@ -91,7 +91,6 @@ services:
       TODO_AGENT_URL: http://todo-agent:8003
       BRIEFING_AGENT_URL: http://briefing-agent:8004
       TUTOR_AGENT_URL: http://tutor-agent:8005
-      CONFIG_AGENT_URL: http://config-agent:8006
     depends_on:
       redis:
         condition: service_healthy
@@ -104,8 +103,6 @@ services:
       briefing-agent:
         condition: service_started
       tutor-agent:
-        condition: service_started
-      config-agent:
         condition: service_started
 
   # ---------------------------------------------------------------------------
@@ -200,23 +197,6 @@ services:
       mem0:
         condition: service_healthy
 
-  config-agent:
-    build:
-      context: .
-      dockerfile: agents/config_agent/Dockerfile
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
-      MEM0_API_URL: http://mem0:8000
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - .:/workspace:rw   # access to all config.yaml files
-    ports:
-      - "8006:8006"
-    depends_on:
-      mem0:
-        condition: service_healthy
 
 volumes:
   redis_data:

@@ -9,7 +9,6 @@ Slash commands:
   /todo        – switch to TODO agent
   /briefing    – switch to Briefing agent
   /tutor       – switch to Tutor agent
-  /config      – switch to Config agent
   /home        – show agent menu
 """
 
@@ -85,10 +84,6 @@ async def cmd_tutor(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await _switch_agent(update, context, "tutor")
 
 
-async def cmd_config(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await _switch_agent(update, context, "config")
-
-
 async def cmd_home(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_allowed(update):
         return
@@ -103,7 +98,6 @@ async def cmd_home(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         ],
         [
             InlineKeyboardButton("🎓 Tutor", callback_data="tutor"),
-            InlineKeyboardButton("⚙️ Config", callback_data="config"),
         ],
     ]
     markup = InlineKeyboardMarkup(keyboard)
@@ -153,7 +147,6 @@ def main() -> None:
     app.add_handler(CommandHandler("todo", cmd_todo))
     app.add_handler(CommandHandler("briefing", cmd_briefing))
     app.add_handler(CommandHandler("tutor", cmd_tutor))
-    app.add_handler(CommandHandler("config", cmd_config))
     app.add_handler(CommandHandler("home", cmd_home))
     app.add_handler(CallbackQueryHandler(callback_query_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))

@@ -13,7 +13,6 @@ AGENT_URLS: dict[str, str] = {
     "todo-agent": os.environ.get("TODO_AGENT_URL", "http://todo-agent:8003"),
     "briefing-agent": os.environ.get("BRIEFING_AGENT_URL", "http://briefing-agent:8004"),
     "tutor-agent": os.environ.get("TUTOR_AGENT_URL", "http://tutor-agent:8005"),
-    "config-agent": os.environ.get("CONFIG_AGENT_URL", "http://config-agent:8006"),
 }
 
 

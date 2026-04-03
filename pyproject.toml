@@ -7,5 +7,4 @@ members = [
     "agents/todo",
     "agents/briefing",
     "agents/tutor",
-    "agents/config_agent",
 ]

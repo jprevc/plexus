@@ -15,7 +15,7 @@ from tools import search_learning_resources, search_youtube_videos, web_search_l
 class TutorAgent(BaseAgent):
     def __init__(self) -> None:
         super().__init__(Path(__file__).parent / "config.yaml")
-        self._register_tools()
+        self._register_all_tools()
 
     def _static_system_prompt(self) -> str:
         return (

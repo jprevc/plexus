@@ -12,7 +12,7 @@ from tools import create_event, delete_event, list_events, update_event
 class CalendarAgent(BaseAgent):
     def __init__(self) -> None:
         super().__init__(Path(__file__).parent / "config.yaml")
-        self._register_tools()
+        self._register_all_tools()
 
     def _static_system_prompt(self) -> str:
         return (

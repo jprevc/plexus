@@ -11,7 +11,7 @@ from tools import add_task, complete_task, delete_task, list_tasks, update_task
 class TodoAgent(BaseAgent):
     def __init__(self) -> None:
         super().__init__(Path(__file__).parent / "config.yaml")
-        self._register_tools()
+        self._register_all_tools()
 
     def _static_system_prompt(self) -> str:
         return (

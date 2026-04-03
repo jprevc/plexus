@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import yaml
 from pydantic import BaseModel
@@ -41,6 +41,20 @@ class AgentConfig(BaseSettings):
         # Interpolate ${ENV_VAR} references inside the YAML values
         raw = _interpolate_env(raw)
         return cls(**raw)
+
+
+def deep_merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    """Recursively merge *overrides* into *base*, returning *base*.
+
+    Nested dicts are merged recursively; all other values in *overrides*
+    replace the corresponding key in *base*.
+    """
+    for key, value in overrides.items():
+        if key in base and isinstance(base[key], dict) and isinstance(value, dict):
+            deep_merge(base[key], value)
+        else:
+            base[key] = value
+    return base
 
 
 def _interpolate_env(obj: object) -> object:

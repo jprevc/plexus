@@ -13,14 +13,16 @@ registers its own tools on self.agent (PydanticAI) and/or self.mcp (FastMCP).
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import zoneinfo
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import AsyncIterator, Callable
+from typing import Any, AsyncIterator, Callable
 
+import yaml
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI
@@ -31,7 +33,7 @@ from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 
 import logfire
 
-from shared.config import AgentConfig
+from shared.config import AgentConfig, deep_merge
 from shared.memory import Memory
 
 logger = logging.getLogger(__name__)
@@ -52,7 +54,9 @@ class BaseAgent:
     """Base class for all personal agent services."""
 
     def __init__(self, config_path: str | Path) -> None:
-        self.config = AgentConfig.from_yaml(config_path)
+        self._config_path = Path(config_path)
+        self._scheduled_fn: Callable | None = None
+        self.config = AgentConfig.from_yaml(self._config_path)
         self.memory = Memory(agent_name=self.config.agent.name)
         self.scheduler = AsyncIOScheduler()
         self.mcp = FastMCP(name=self.config.agent.name)
@@ -67,12 +71,19 @@ class BaseAgent:
     def _build_agent(self) -> Agent:
         return Agent(
             model=self.config.agent.model,
-            system_prompt=self._static_system_prompt(),
+            system_prompt=f"{self._static_system_prompt()}\n\n{self._config_system_prompt()}",
         )
 
     def _static_system_prompt(self) -> str:
         """Override in subclasses to provide a static system prompt prefix."""
         return f"You are the {self.config.agent.name} agent."
+
+    def _config_system_prompt(self) -> str:
+        return (
+            "You can view and update your own configuration using the get_config "
+            "and update_config tools. Always show the user what will change and "
+            "wait for their explicit confirmation before calling update_config."
+        )
 
     async def _dynamic_system_prompt(self, user_id: str | int, query: str) -> str:
         """Return runtime context (date, user info, memory) to prepend to the system prompt."""
@@ -105,6 +116,75 @@ class BaseAgent:
             parts.append(f"\n## Remembered user preferences\n{facts}")
 
         return "\n".join(parts)
+
+    # ------------------------------------------------------------------
+    # Tool registration
+    # ------------------------------------------------------------------
+
+    def _register_tools(self) -> None:
+        """Override in subclasses to register agent-specific LLM tools."""
+
+    def _register_config_tools(self) -> None:
+        """Register ``get_config`` and ``update_config`` tools on the LLM agent."""
+        config_path = self._config_path
+        owner = self
+
+        @self.agent.tool_plain
+        def get_config() -> dict[str, Any]:
+            """Return this agent's current configuration from config.yaml.
+
+            Use this to show the user their current settings.
+            """
+            return yaml.safe_load(config_path.read_text())
+
+        @self.agent.tool_plain
+        def update_config(updates: dict[str, Any]) -> dict[str, Any]:
+            """Deep-merge *updates* into this agent's config.yaml and hot-reload.
+
+            Always preview the intended changes and get explicit user confirmation
+            before calling this tool.
+
+            :param updates: Partial config dict to merge. For example,
+                ``{"agent": {"schedule": "0 9 * * *"}}`` updates only the schedule.
+            :returns: The full merged config after applying the changes.
+            """
+            raw = yaml.safe_load(config_path.read_text())
+            merged = deep_merge(copy.deepcopy(raw), updates)
+            config_path.write_text(
+                yaml.dump(merged, default_flow_style=False, allow_unicode=True)
+            )
+            owner._reload_config()
+            return merged
+
+    def _register_all_tools(self) -> None:
+        """Register all LLM tools (config + agent-specific) on ``self.agent``.
+
+        Called from subclass ``__init__`` after construction and again by
+        ``_reload_config`` after an agent rebuild.
+        """
+        self._register_config_tools()
+        self._register_tools()
+
+    # ------------------------------------------------------------------
+    # Config hot-reload
+    # ------------------------------------------------------------------
+
+    def _reload_config(self) -> None:
+        """Re-read config.yaml, rebuild the agent, and re-register all tools."""
+        self.config = AgentConfig.from_yaml(self._config_path)
+        self._on_config_reloaded()
+        self.agent = self._build_agent()
+        self._register_all_tools()
+        if self._scheduled_fn:
+            self.scheduler.remove_all_jobs()
+            self.register_scheduled_task(self._scheduled_fn)
+
+    def _on_config_reloaded(self) -> None:
+        """Hook for subclasses to refresh internal state derived from config.
+
+        Called after the config is re-read but before the agent is rebuilt,
+        so subclasses can update state that affects the system prompt.
+        """
 
     # ------------------------------------------------------------------
     # MCP server
@@ -198,6 +278,7 @@ class BaseAgent:
         cron = cron or self.config.agent.schedule
         if not cron:
             return
+        self._scheduled_fn = coro_fn
         trigger = CronTrigger.from_crontab(cron)
         self.scheduler.add_job(coro_fn, trigger)
         logger.info("Scheduled %s with cron '%s'", coro_fn.__name__, cron)

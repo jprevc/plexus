@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 class BriefingAgent(BaseAgent):
     def __init__(self) -> None:
         super().__init__(Path(__file__).parent / "config.yaml")
+        self._register_all_tools()
 
     def _build_agent(self) -> Agent:
         news_mcp = MCPServerStreamableHTTP(
@@ -36,7 +37,7 @@ class BriefingAgent(BaseAgent):
         return Agent(
             model=self.config.agent.model,
             toolsets=[news_mcp, calendar_mcp, todo_mcp],
-            system_prompt=self._static_system_prompt(),
+            system_prompt=f"{self._static_system_prompt()}\n\n{self._config_system_prompt()}",
         )
 
     def _static_system_prompt(self) -> str:
