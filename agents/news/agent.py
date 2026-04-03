@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from shared.base_agent import BaseAgent
+from plexus_core.base_agent import BaseAgent
 from tools import fetch_article_text, fetch_rss_feed
 
 from providers import (

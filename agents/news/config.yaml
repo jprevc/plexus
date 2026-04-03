@@ -1,5 +1,7 @@
 agent:
   name: news
+  description: "Fetches and summarizes news based on user-defined topics"
+  port: 8001
   model: openai:gpt-4o-mini
   schedule: "0 8 * * *"
   telegram_notify: true

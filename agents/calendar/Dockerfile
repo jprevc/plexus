@@ -9,7 +9,7 @@ ENV UV_COMPILE_BYTECODE=1 \
     PATH="/app/.venv/bin:$PATH"
 
 COPY pyproject.toml .python-version ./
-COPY shared/pyproject.toml shared/pyproject.toml
+COPY core/pyproject.toml core/pyproject.toml
 COPY gateway/pyproject.toml gateway/pyproject.toml
 COPY agents/news/pyproject.toml agents/news/pyproject.toml
 COPY agents/calendar/pyproject.toml agents/calendar/pyproject.toml
@@ -20,7 +20,7 @@ COPY uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace
 
-COPY shared/ shared/
+COPY core/ core/
 COPY agents/calendar/ agents/calendar/
 
 RUN --mount=type=cache,target=/root/.cache/uv \

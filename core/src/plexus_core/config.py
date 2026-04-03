@@ -17,6 +17,8 @@ from pydantic_settings import BaseSettings
 
 class AgentSection(BaseModel):
     name: str
+    description: str = ""
+    port: int = 8000
     model: str = "openai:gpt-4o-mini"
     schedule: Optional[str] = None  # cron expression, e.g. "0 7 * * *"
     telegram_notify: bool = False
@@ -34,6 +36,7 @@ class AgentConfig(BaseSettings):
     telegram_allowed_user_ids: str = ""
     mem0_api_url: str = "http://mem0:8000"
     qdrant_url: str = "http://qdrant:6333"
+    redis_url: str = "redis://redis:6379"
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> "AgentConfig":

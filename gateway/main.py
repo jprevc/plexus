@@ -3,13 +3,12 @@
 Receives user messages, resolves the active agent from the session, and
 forwards them to the agent's /chat endpoint via the router.
 
+Agent commands are discovered dynamically from the Redis-backed registry
+instead of being hardcoded.
+
 Slash commands:
-  /news        – switch to News agent
-  /calendar    – switch to Calendar agent
-  /todo        – switch to TODO agent
-  /briefing    – switch to Briefing agent
-  /tutor       – switch to Tutor agent
-  /home        – show agent menu
+  /<agent_name>  – switch to that agent (if registered)
+  /home          – show agent menu
 """
 
 from __future__ import annotations
@@ -28,9 +27,9 @@ from telegram.ext import (
     filters,
 )
 
-from router import AGENT_URLS, route
-from session import AGENT_COMMANDS, SessionManager
-from shared.observability import configure_logfire
+from router import route
+from session import SessionManager
+from plexus_core.observability import configure_logfire
 
 configure_logfire(
     "gateway",
@@ -49,57 +48,42 @@ ALLOWED_USER_IDS: set[int] = {
 
 def _is_allowed(update: Update) -> bool:
     if not ALLOWED_USER_IDS:
-        return True  # no restriction configured — open to all (not recommended)
+        return True
     return update.effective_user is not None and update.effective_user.id in ALLOWED_USER_IDS
 
 
-async def _switch_agent(update: Update, context: ContextTypes.DEFAULT_TYPE, agent_key: str) -> None:
+async def cmd_switch_agent(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Catch-all command handler: switch to the agent whose name matches the command."""
     if not _is_allowed(update):
         return
+    agent_key = update.message.text.lstrip("/").split()[0].split("@")[0]
+    agent_info = await session.registry.get_agent(agent_key)
+    if not agent_info:
+        await update.message.reply_text(f"Unknown agent: *{agent_key}*", parse_mode="Markdown")
+        return
+
     user_id = update.effective_user.id
     previous_agent = await session.get_active_agent(user_id)
-    agent_name = AGENT_COMMANDS[agent_key]
     await session.clear_history(user_id, previous_agent)
-    await session.set_active_agent(user_id, agent_name)
+    await session.set_active_agent(user_id, agent_key)
     await update.message.reply_text(f"Switched to *{agent_key}* agent.", parse_mode="Markdown")
-
-
-async def cmd_news(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await _switch_agent(update, context, "news")
-
-
-async def cmd_calendar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await _switch_agent(update, context, "calendar")
-
-
-async def cmd_todo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await _switch_agent(update, context, "todo")
-
-
-async def cmd_briefing(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await _switch_agent(update, context, "briefing")
-
-
-async def cmd_tutor(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await _switch_agent(update, context, "tutor")
 
 
 async def cmd_home(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_allowed(update):
         return
-    keyboard = [
-        [
-            InlineKeyboardButton("📰 News", callback_data="news"),
-            InlineKeyboardButton("📅 Calendar", callback_data="calendar"),
-        ],
-        [
-            InlineKeyboardButton("✅ TODO", callback_data="todo"),
-            InlineKeyboardButton("☀️ Briefing", callback_data="briefing"),
-        ],
-        [
-            InlineKeyboardButton("🎓 Tutor", callback_data="tutor"),
-        ],
+    agents = await session.registry.list_agents()
+    if not agents:
+        await update.message.reply_text("No agents are currently registered.")
+        return
+
+    agents.sort(key=lambda a: a["name"])
+    buttons = [
+        InlineKeyboardButton(a["name"], callback_data=a["name"])
+        for a in agents
     ]
+    # Arrange buttons in rows of two
+    keyboard = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
     markup = InlineKeyboardMarkup(keyboard)
     await update.message.reply_text("Choose an agent:", reply_markup=markup)
 
@@ -108,12 +92,12 @@ async def callback_query_handler(update: Update, context: ContextTypes.DEFAULT_T
     query = update.callback_query
     await query.answer()
     agent_key = query.data
-    if agent_key in AGENT_COMMANDS:
+    agent_info = await session.registry.get_agent(agent_key)
+    if agent_info:
         user_id = query.from_user.id
         previous_agent = await session.get_active_agent(user_id)
-        agent_name = AGENT_COMMANDS[agent_key]
         await session.clear_history(user_id, previous_agent)
-        await session.set_active_agent(user_id, agent_name)
+        await session.set_active_agent(user_id, agent_key)
         await query.edit_message_text(f"Switched to *{agent_key}* agent.", parse_mode="Markdown")
 
 
@@ -132,23 +116,24 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     agent_name = await session.get_active_agent(user_id)
     history = await session.get_history(user_id, agent_name)
 
-    result = await route(agent_name, user_id=user_id, message=text, history=history)
+    result = await route(agent_name, registry=session.registry, user_id=user_id, message=text, history=history)
     if result.message_history:
         await session.set_history(user_id, agent_name, result.message_history)
-    await update.message.reply_text(result.reply, parse_mode="Markdown")
+    try:
+        await update.message.reply_text(result.reply, parse_mode="Markdown")
+    except Exception:
+        logger.debug("Markdown reply failed, retrying as plain text.")
+        await update.message.reply_text(result.reply)
 
 
 def main() -> None:
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     app = Application.builder().token(token).build()
 
-    app.add_handler(CommandHandler("news", cmd_news))
-    app.add_handler(CommandHandler("calendar", cmd_calendar))
-    app.add_handler(CommandHandler("todo", cmd_todo))
-    app.add_handler(CommandHandler("briefing", cmd_briefing))
-    app.add_handler(CommandHandler("tutor", cmd_tutor))
     app.add_handler(CommandHandler("home", cmd_home))
     app.add_handler(CallbackQueryHandler(callback_query_handler))
+    # Catch-all for any slash command → dynamic agent switch
+    app.add_handler(MessageHandler(filters.COMMAND, cmd_switch_agent))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     app.add_error_handler(error_handler)
 

@@ -1,4 +1,6 @@
 agent:
   name: todo
+  description: "Tracks and manages personal to-do items"
+  port: 8003
   model: openai:gpt-4o-mini
   telegram_notify: false

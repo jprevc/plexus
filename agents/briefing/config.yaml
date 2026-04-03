@@ -1,5 +1,7 @@
 agent:
   name: briefing
+  description: "Compiles a daily morning briefing from news, calendar, and tasks"
+  port: 8004
   model: openai:gpt-4o
   schedule: "0 7 * * *"
   telegram_notify: true

@@ -1,5 +1,7 @@
 agent:
   name: tutor
+  description: "Interactive learning assistant with YouTube video search"
+  port: 8005
   model: openai:gpt-4o
   telegram_notify: false
 

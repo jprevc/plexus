@@ -7,17 +7,12 @@ import os
 
 import redis.asyncio as aioredis
 
+from plexus_core.registry import AgentRegistry
+
 HISTORY_TTL = 60 * 60 * 24  # 24 hours
 HISTORY_MAX_MESSAGES = 20
 
-AGENT_COMMANDS = {
-    "news": "news-agent",
-    "calendar": "calendar-agent",
-    "todo": "todo-agent",
-    "briefing": "briefing-agent",
-    "tutor": "tutor-agent",
-}
-DEFAULT_AGENT = "news-agent"
+DEFAULT_AGENT = os.environ.get("DEFAULT_AGENT", "news")
 SESSION_TTL = 60 * 60 * 24 * 7  # 1 week
 
 
@@ -25,6 +20,7 @@ class SessionManager:
     def __init__(self, redis_url: str | None = None) -> None:
         url = redis_url or os.environ.get("REDIS_URL", "redis://redis:6379")
         self._redis = aioredis.from_url(url, decode_responses=True)
+        self.registry = AgentRegistry(url)
 
     async def get_active_agent(self, user_id: int | str) -> str:
         key = f"session:{user_id}:agent"
@@ -58,7 +54,6 @@ class SessionManager:
         combined = existing + new_messages
         if len(combined) > HISTORY_MAX_MESSAGES:
             start = len(combined) - HISTORY_MAX_MESSAGES
-            # Scan forward from the naive cap point to the next clean turn boundary.
             while start < len(combined):
                 msg = combined[start]
                 if (
@@ -78,3 +73,4 @@ class SessionManager:
 
     async def close(self) -> None:
         await self._redis.aclose()
+        await self.registry.close()

@@ -86,24 +86,9 @@ services:
     environment:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       REDIS_URL: redis://redis:6379
-      NEWS_AGENT_URL: http://news-agent:8001
-      CALENDAR_AGENT_URL: http://calendar-agent:8002
-      TODO_AGENT_URL: http://todo-agent:8003
-      BRIEFING_AGENT_URL: http://briefing-agent:8004
-      TUTOR_AGENT_URL: http://tutor-agent:8005
     depends_on:
       redis:
         condition: service_healthy
-      news-agent:
-        condition: service_started
-      calendar-agent:
-        condition: service_started
-      todo-agent:
-        condition: service_started
-      briefing-agent:
-        condition: service_started
-      tutor-agent:
-        condition: service_started
 
   # ---------------------------------------------------------------------------
   # Agents
@@ -117,9 +102,12 @@ services:
     environment:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
+      REDIS_URL: redis://redis:6379
     ports:
       - "8001:8001"
     depends_on:
+      redis:
+        condition: service_healthy
       mem0:
         condition: service_healthy
 
@@ -132,11 +120,14 @@ services:
     environment:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
+      REDIS_URL: redis://redis:6379
     volumes:
       - ./agents/calendar/token.json:/app/token.json
     ports:
       - "8002:8002"
     depends_on:
+      redis:
+        condition: service_healthy
       mem0:
         condition: service_healthy
 
@@ -149,11 +140,14 @@ services:
     environment:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
+      REDIS_URL: redis://redis:6379
     volumes:
       - todo_data:/app/data
     ports:
       - "8003:8003"
     depends_on:
+      redis:
+        condition: service_healthy
       mem0:
         condition: service_healthy
 
@@ -166,12 +160,15 @@ services:
     environment:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
+      REDIS_URL: redis://redis:6379
       NEWS_AGENT_MCP_URL: http://news-agent:8001/mcp/
       CALENDAR_AGENT_MCP_URL: http://calendar-agent:8002/mcp/
       TODO_AGENT_MCP_URL: http://todo-agent:8003/mcp/
     ports:
       - "8004:8004"
     depends_on:
+      redis:
+        condition: service_healthy
       mem0:
         condition: service_healthy
       news-agent:
@@ -190,10 +187,13 @@ services:
     environment:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
+      REDIS_URL: redis://redis:6379
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
     ports:
       - "8005:8005"
     depends_on:
+      redis:
+        condition: service_healthy
       mem0:
         condition: service_healthy
 

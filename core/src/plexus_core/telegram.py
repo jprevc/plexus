@@ -35,5 +35,8 @@ async def send_message(
 
     async with httpx.AsyncClient(timeout=10) as client:
         response = await client.post(url, json=payload)
+        if response.status_code == 400 and parse_mode:
+            payload.pop("parse_mode")
+            response = await client.post(url, json=payload)
         response.raise_for_status()
         return response.json()

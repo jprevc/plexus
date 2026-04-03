@@ -1,19 +1,16 @@
-"""Routes chat messages to the appropriate agent's /chat endpoint."""
+"""Routes chat messages to the appropriate agent's /chat endpoint.
+
+Agent URLs are resolved dynamically from the Redis-backed AgentRegistry
+instead of a hardcoded mapping.
+"""
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 import httpx
 
-AGENT_URLS: dict[str, str] = {
-    "news-agent": os.environ.get("NEWS_AGENT_URL", "http://news-agent:8001"),
-    "calendar-agent": os.environ.get("CALENDAR_AGENT_URL", "http://calendar-agent:8002"),
-    "todo-agent": os.environ.get("TODO_AGENT_URL", "http://todo-agent:8003"),
-    "briefing-agent": os.environ.get("BRIEFING_AGENT_URL", "http://briefing-agent:8004"),
-    "tutor-agent": os.environ.get("TUTOR_AGENT_URL", "http://tutor-agent:8005"),
-}
+from plexus_core.registry import AgentRegistry
 
 
 class RouteResult:
@@ -26,6 +23,7 @@ class RouteResult:
 
 async def route(
     agent_name: str,
+    registry: AgentRegistry,
     user_id: str | int,
     message: str,
     history: list[dict] | None = None,
@@ -33,16 +31,18 @@ async def route(
 ) -> RouteResult:
     """Forward a message to the given agent and return its reply with updated history.
 
-    :param agent_name: Key from ``AGENT_URLS`` (e.g. ``"news-agent"``).
+    :param agent_name: Agent name as registered in the registry (e.g. ``"news"``).
+    :param registry: An :class:`AgentRegistry` instance for URL lookups.
     :param user_id: Telegram user ID passed through to the agent's /chat endpoint.
     :param message: User message text.
     :param history: Optional prior conversation turns.
     :param timeout: HTTP request timeout in seconds.
     """
-    base_url = AGENT_URLS.get(agent_name)
-    if not base_url:
+    agent_info = await registry.get_agent(agent_name)
+    if not agent_info:
         return RouteResult(reply=f"Unknown agent: {agent_name}", message_history=[])
 
+    base_url = agent_info["url"]
     payload: dict[str, Any] = {
         "user_id": str(user_id),
         "message": message,

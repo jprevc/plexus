@@ -33,8 +33,9 @@ from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 
 import logfire
 
-from shared.config import AgentConfig, deep_merge
-from shared.memory import Memory
+from plexus_core.config import AgentConfig, deep_merge
+from plexus_core.memory import Memory
+from plexus_core.registry import AgentRegistry, HEARTBEAT_INTERVAL
 
 logger = logging.getLogger(__name__)
 
@@ -288,11 +289,29 @@ class BaseAgent:
     # ------------------------------------------------------------------
 
     async def _on_startup(self) -> None:
-        if self.scheduler.get_jobs():
+        name = self.config.agent.name
+        port = self.config.agent.port
+        description = self.config.agent.description
+        agent_url = os.environ.get("AGENT_URL", f"http://{name}-agent:{port}")
+
+        self._registry = AgentRegistry(self.config.redis_url)
+        await self._registry.register(name, agent_url, description, port)
+
+        trigger = CronTrigger(second=f"*/{HEARTBEAT_INTERVAL}")
+        self.scheduler.add_job(
+            self._registry.heartbeat,
+            trigger,
+            args=[name],
+            id=f"{name}-heartbeat",
+        )
+
+        if not self.scheduler.running:
             self.scheduler.start()
-            logger.info("%s scheduler started", self.config.agent.name)
+            logger.info("%s scheduler started", name)
 
     async def _on_shutdown(self) -> None:
         if self.scheduler.running:
             self.scheduler.shutdown(wait=False)
+        await self._registry.deregister(self.config.agent.name)
+        await self._registry.close()
         await self.memory.close()

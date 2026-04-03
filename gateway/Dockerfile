@@ -10,7 +10,7 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 # Copy workspace definition and all member pyproject.toml files for dep resolution
 COPY pyproject.toml .python-version ./
-COPY shared/pyproject.toml shared/pyproject.toml
+COPY core/pyproject.toml core/pyproject.toml
 COPY gateway/pyproject.toml gateway/pyproject.toml
 COPY agents/news/pyproject.toml agents/news/pyproject.toml
 COPY agents/calendar/pyproject.toml agents/calendar/pyproject.toml
@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace
 
 # Copy source
-COPY shared/ shared/
+COPY core/ core/
 COPY gateway/ gateway/
 
 # Install workspace packages into the existing venv

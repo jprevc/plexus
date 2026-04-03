@@ -11,8 +11,8 @@ import os
 import uvicorn
 
 from agent import BriefingAgent
-from shared.observability import configure_logfire
-from shared.telegram import send_message
+from plexus_core.observability import configure_logfire
+from plexus_core.telegram import send_message
 
 configure_logfire("briefing")
 logger = logging.getLogger(__name__)

@@ -11,7 +11,7 @@ from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 from pydantic_ai.mcp import MCPServerStreamableHTTP
 
-from shared.base_agent import BaseAgent, ChatRequest, ChatResponse
+from plexus_core.base_agent import BaseAgent, ChatRequest, ChatResponse
 
 logger = logging.getLogger(__name__)
 

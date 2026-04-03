@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from shared.base_agent import BaseAgent
+from plexus_core.base_agent import BaseAgent
 from tools import search_learning_resources, search_youtube_videos, web_search_learning
 
 

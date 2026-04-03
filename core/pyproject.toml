@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "personal-agents-shared"
+name = "plexus-core"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
@@ -16,7 +16,8 @@ dependencies = [
     "pyyaml>=6.0",
     "fastmcp>=3.0",
     "logfire[pydantic-ai,fastapi,httpx]>=3.0",
+    "redis>=7.0",
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/shared"]
+packages = ["src/plexus_core"]

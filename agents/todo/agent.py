@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from shared.base_agent import BaseAgent
+from plexus_core.base_agent import BaseAgent
 from tools import add_task, complete_task, delete_task, list_tasks, update_task
 
 

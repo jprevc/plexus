@@ -1,5 +1,7 @@
 agent:
   name: calendar
+  description: "Manages Google Calendar events and schedules"
+  port: 8002
   model: openai:gpt-4o-mini
   telegram_notify: false
 

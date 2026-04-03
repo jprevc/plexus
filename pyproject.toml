@@ -1,6 +1,6 @@
 [tool.uv.workspace]
 members = [
-    "shared",
+    "core",
     "gateway",
     "agents/news",
     "agents/calendar",

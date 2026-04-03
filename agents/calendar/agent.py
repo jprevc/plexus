@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from shared.base_agent import BaseAgent
+from plexus_core.base_agent import BaseAgent
 from tools import create_event, delete_event, list_events, update_event
 
 

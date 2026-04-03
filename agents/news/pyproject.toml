@@ -1,9 +1,9 @@
 [project]
-name = "personal-agents-news"
+name = "plexus-news"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "personal-agents-shared",
+    "plexus-core",
     "uvicorn[standard]>=0.42",
     "httpx>=0.28",
     "ddgs>=0.1",
@@ -14,4 +14,4 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
-personal-agents-shared = { workspace = true }
+plexus-core = { workspace = true }

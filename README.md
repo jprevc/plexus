@@ -46,17 +46,28 @@ cd agents/news && uv run python main.py
 
 | Command | Action |
 |---|---|
-| `/home` | Show agent selection menu |
-| `/news` | Switch to News agent |
-| `/calendar` | Switch to Calendar agent |
-| `/todo` | Switch to TODO agent |
-| `/briefing` | Switch to Briefing agent |
-| `/tutor` | Switch to Tutor agent |
+| `/home` | Show agent selection menu (dynamically built from the registry) |
+| `/<agent-name>` | Switch to any registered agent (e.g. `/news`, `/calendar`, `/todo`) |
+
+## Writing a custom agent
+
+Plexus is designed to be extensible. Any service that subclasses `BaseAgent` from `plexus-core` and connects to the shared Redis instance will self-register and appear in the Telegram menu automatically.
+
+See **[docs/writing-agents.md](docs/writing-agents.md)** for the full guide, including:
+
+- Minimal agent example (subclass `BaseAgent`, register tools, run with uvicorn)
+- Required `config.yaml` fields (`name`, `description`, `port`)
+- How to depend on `plexus-core`
+- Standalone Dockerfile template
+- How to join a running stack via `docker-compose.override.yml`
+- Exposing and consuming MCP tools for inter-agent communication
+
 ## Architecture
 
 See the architecture plan for full details. Key design points:
 
-- **Gateway**: single Telegram bot with Redis-backed session routing.
+- **Gateway**: single Telegram bot with Redis-backed session routing. Agents are discovered dynamically via the Redis registry.
+- **Registry**: agents self-register in Redis on startup with a heartbeat-based TTL. The gateway queries the registry to build the Telegram command menu.
 - **MCP**: the Briefing agent queries News/Calendar/TODO agents as MCP tool servers.
 - **Memory**: mem0 OSS (Qdrant-backed) with per-agent namespace `{agent}:{user_id}`.
 - **Scheduling**: APScheduler embedded in each agent; sends Telegram messages directly via Bot API.
