@@ -2,16 +2,81 @@
 
 from __future__ import annotations
 
+import logging
+import os
 from pathlib import Path
+from typing import Any
 
 from shared.base_agent import BaseAgent
 from tools import fetch_article_text, fetch_rss_feed
 
+from providers import (
+    NewsdataProvider,
+    NewsApiProvider,
+    NewsProvider,
+    WorldNewsProvider,
+    SerpApiProvider,
+)
+
+logger = logging.getLogger(__name__)
+
+_PROVIDER_FACTORIES: dict[str, tuple[str, type]] = {
+    "newsdata": ("NEWSDATA_API_KEY", NewsdataProvider),
+    "newsapi": ("NEWSAPI_API_KEY", NewsApiProvider),
+    "worldnews": ("WORLDNEWS_API_KEY", WorldNewsProvider),
+    "serpapi": ("SERPAPI_API_KEY", SerpApiProvider),
+}
+
 
 class NewsAgent(BaseAgent):
     def __init__(self) -> None:
+        self._providers: dict[str, tuple[NewsProvider, str]] = {}
         super().__init__(Path(__file__).parent / "config.yaml")
+        self._providers = self._build_providers()
+        self._rebuild_system_prompt()
         self._register_tools()
+
+    def _rebuild_system_prompt(self) -> None:
+        """Re-apply the system prompt now that providers are available."""
+        if self._providers:
+            self.agent = self._build_agent()
+
+    def _build_providers(self) -> dict[str, tuple[NewsProvider, str]]:
+        """Build a mapping of provider name -> (instance, description)."""
+        provider_configs: list[dict[str, Any]] = self.config.tools.get(
+            "news_providers", []
+        )
+        if not provider_configs:
+            return {}
+
+        providers: dict[str, tuple[NewsProvider, str]] = {}
+        for entry in provider_configs:
+            name = entry.get("name", "")
+            if name not in _PROVIDER_FACTORIES:
+                logger.warning("Unknown news provider %r in config, skipping", name)
+                continue
+
+            env_var, cls = _PROVIDER_FACTORIES[name]
+            api_key = os.environ.get(env_var, "")
+            if not api_key:
+                logger.info(
+                    "No API key (%s) for provider %r, skipping", env_var, name
+                )
+                continue
+
+            limits: dict[str, int] = {}
+            if "daily_limit" in entry:
+                limits["daily_limit"] = entry["daily_limit"]
+            if "monthly_limit" in entry:
+                limits["monthly_limit"] = entry["monthly_limit"]
+
+            description = entry.get("description", "")
+            providers[name] = (cls(api_key=api_key, **limits), description)
+
+        if not providers:
+            logger.warning("No news API providers configured with valid keys")
+
+        return providers
 
     def _static_system_prompt(self) -> str:
         rss_feeds = self.config.tools.get("rss_feeds", [])
@@ -22,6 +87,26 @@ class NewsAgent(BaseAgent):
                 f" Pinned RSS feeds for this user: {feed_list}."
                 " Always fetch these when the user asks for local or regional news."
             )
+        provider_hint = ""
+        if self._providers:
+            lines = [
+                "\nAvailable news providers (pass the provider name to search_news):"
+            ]
+            for name, (instance, description) in self._providers.items():
+                tracker = instance.rate_tracker
+                daily = tracker.daily_remaining
+                monthly = tracker.monthly_remaining
+                if daily is not None:
+                    budget = f"{daily} daily requests remaining"
+                elif monthly is not None:
+                    budget = f"{monthly} monthly requests remaining"
+                else:
+                    budget = "unlimited"
+                lines.append(f"  - {name}: {description} [{budget}]")
+            lines.append(
+                "Choose the most appropriate provider based on the user's query."
+            )
+            provider_hint = "\n".join(lines)
         return (
             "You are a personal news assistant. "
             "Fetch relevant articles, summarise them concisely, and highlight the most important points. "
@@ -29,6 +114,7 @@ class NewsAgent(BaseAgent):
             "Call get_rss_feed on RSS/Atom feed URLs to fetch articles. "
             "Use get_article_text to retrieve the full body of an article when a deeper summary is needed."
             f"{pinned_hint}"
+            f"{provider_hint}"
         )
 
     def _register_tools(self) -> None:
@@ -54,6 +140,34 @@ class NewsAgent(BaseAgent):
             """
             max_items = min(max(1, max_items), 20)
             return await fetch_rss_feed(url=url, max_items=max_items)
+
+        if self._providers:
+            providers = self._providers
+
+            @self.agent.tool_plain
+            async def search_news(
+                query: str, provider: str, max_results: int = 10
+            ) -> list[dict]:
+                """Search for news articles using a specific provider.
+
+                :param query: Topic or keywords to search for.
+                :param provider: Name of the provider to use (e.g. "newsdata", "newsapi", "worldnews", "serpapi").
+                :param max_results: Maximum number of articles to return (1–20).
+                """
+                if provider not in providers:
+                    available = ", ".join(providers)
+                    return [{"error": f"Unknown provider {provider!r}. Available: {available}"}]
+
+                instance, _desc = providers[provider]
+
+                if not instance.has_budget():
+                    return [{"error": f"Provider {provider!r} has no remaining budget. Try another provider."}]
+
+                max_results = min(max(1, max_results), 20)
+                articles = await instance.search(query, max_results)
+                if not articles:
+                    return [{"error": f"Provider {provider!r} returned no results. Try another provider or different keywords."}]
+                return [dict(a) for a in articles]
 
     def _register_mcp_tools(self) -> None:
         """Expose targeted MCP tools for peer agents (e.g. briefing agent)."""

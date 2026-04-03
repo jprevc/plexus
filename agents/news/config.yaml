@@ -7,3 +7,16 @@ agent:
 tools:
   rss_feeds:
     - "https://img.rtvslo.si/feeds/00.xml"
+  news_providers:
+    - name: newsdata
+      daily_limit: 200
+      description: "Best for breaking and trending news. Returns up to 10 articles per query."
+    - name: newsapi
+      daily_limit: 100
+      description: "Good for searching recent articles (up to 1 month). Results delayed by 24h."
+    - name: worldnews
+      daily_limit: 50
+      description: "International news search with multilingual support."
+    - name: serpapi
+      monthly_limit: 100
+      description: "Google News scraper. Most comprehensive coverage but limited monthly quota."
