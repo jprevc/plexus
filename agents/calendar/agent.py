@@ -20,7 +20,7 @@ class CalendarAgent(BaseAgent):
             "Help the user view, create, update, and manage their calendar events. "
             "Always confirm times and dates before creating or modifying events. "
             "When creating events, use ISO-8601 datetime format including timezone offset. "
-            "Respect stored preferences such as always adding travel time warnings. "
+            "Respect stored preferences. "
             "IMPORTANT: When a tool returns an error or a dict containing an 'error' key, "
             "you MUST relay the exact error message verbatim to the user. "
             "Do not summarise, paraphrase, or hide the error — show it word-for-word so the "
