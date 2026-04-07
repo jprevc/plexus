@@ -1,0 +1,14 @@
+[project]
+name = "plexus-orchestrator"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "plexus-core",
+    "uvicorn[standard]>=0.42",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+plexus-core = { workspace = true }

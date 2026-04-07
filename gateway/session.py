@@ -12,7 +12,7 @@ from plexus_core.registry import AgentRegistry
 HISTORY_TTL = 60 * 60 * 24  # 24 hours
 HISTORY_MAX_MESSAGES = 20
 
-DEFAULT_AGENT = os.environ.get("DEFAULT_AGENT", "news")
+DEFAULT_AGENT = os.environ.get("DEFAULT_AGENT", "orchestrator")
 SESSION_TTL = 60 * 60 * 24 * 7  # 1 week
 
 

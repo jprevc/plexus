@@ -7,4 +7,5 @@ members = [
     "agents/tasks",
     "agents/briefing",
     "agents/tutor",
+    "agents/orchestrator",
 ]

@@ -1,0 +1,5 @@
+agent:
+  name: orchestrator
+  description: "General-purpose orchestrator that routes requests to specialist agents"
+  port: 8006
+  model: openai:gpt-4o-mini
