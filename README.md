@@ -8,8 +8,8 @@ A self-hosted, modular AI agent system accessible via Telegram. Each agent is an
 |---|---|---|
 | News | 8001 | Fetches and summarises news; sends daily digest |
 | Calendar | 8002 | Manages Google Calendar via service account |
-| TODO | 8003 | SQLite-backed task list (add, complete, delete) |
-| Briefing | 8004 | Morning briefing via MCP calls to News/Calendar/TODO |
+| Tasks | 8003 | Todoist-backed task management (add, complete, delete, quick add) |
+| Briefing | 8004 | Morning briefing via MCP calls to News/Calendar/Tasks |
 | Tutor | 8005 | Learning roadmaps and resource discovery |
 | Config | 8006 | Read/write agent configs and restart containers |
 
@@ -47,7 +47,7 @@ cd agents/news && uv run python main.py
 | Command | Action |
 |---|---|
 | `/home` | Show agent selection menu (dynamically built from the registry) |
-| `/<agent-name>` | Switch to any registered agent (e.g. `/news`, `/calendar`, `/todo`) |
+| `/<agent-name>` | Switch to any registered agent (e.g. `/news`, `/calendar`, `/tasks`) |
 
 ## Writing a custom agent
 
@@ -68,7 +68,7 @@ See the architecture plan for full details. Key design points:
 
 - **Gateway**: single Telegram bot with Redis-backed session routing. Agents are discovered dynamically via the Redis registry.
 - **Registry**: agents self-register in Redis on startup with a heartbeat-based TTL. The gateway queries the registry to build the Telegram command menu.
-- **MCP**: the Briefing agent queries News/Calendar/TODO agents as MCP tool servers.
+- **MCP**: the Briefing agent queries News/Calendar/Tasks agents as MCP tool servers.
 - **Memory**: mem0 OSS (Qdrant-backed) with per-agent namespace `{agent}:{user_id}`.
 - **Scheduling**: APScheduler embedded in each agent; sends Telegram messages directly via Bot API.
 - **Google Calendar**: service account authentication — no OAuth expiry.

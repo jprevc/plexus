@@ -131,18 +131,17 @@ services:
       mem0:
         condition: service_healthy
 
-  todo-agent:
+  tasks-agent:
     build:
       context: .
-      dockerfile: agents/todo/Dockerfile
+      dockerfile: agents/tasks/Dockerfile
     restart: unless-stopped
     env_file: .env
     environment:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       MEM0_API_URL: http://mem0:8000
       REDIS_URL: redis://redis:6379
-    volumes:
-      - todo_data:/app/data
+      TODOIST_API_TOKEN: ${TODOIST_API_TOKEN}
     ports:
       - "8003:8003"
     depends_on:
@@ -163,7 +162,7 @@ services:
       REDIS_URL: redis://redis:6379
       NEWS_AGENT_MCP_URL: http://news-agent:8001/mcp/
       CALENDAR_AGENT_MCP_URL: http://calendar-agent:8002/mcp/
-      TODO_AGENT_MCP_URL: http://todo-agent:8003/mcp/
+      TASKS_AGENT_MCP_URL: http://tasks-agent:8003/mcp/
     ports:
       - "8004:8004"
     depends_on:
@@ -175,7 +174,7 @@ services:
         condition: service_started
       calendar-agent:
         condition: service_started
-      todo-agent:
+      tasks-agent:
         condition: service_started
 
   tutor-agent:
@@ -200,4 +199,3 @@ services:
 
 volumes:
   redis_data:
-  todo_data:

@@ -13,7 +13,7 @@ COPY core/pyproject.toml core/pyproject.toml
 COPY gateway/pyproject.toml gateway/pyproject.toml
 COPY agents/news/pyproject.toml agents/news/pyproject.toml
 COPY agents/calendar/pyproject.toml agents/calendar/pyproject.toml
-COPY agents/todo/pyproject.toml agents/todo/pyproject.toml
+COPY agents/tasks/pyproject.toml agents/tasks/pyproject.toml
 COPY agents/briefing/pyproject.toml agents/briefing/pyproject.toml
 COPY agents/tutor/pyproject.toml agents/tutor/pyproject.toml
 COPY uv.lock ./
@@ -21,10 +21,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace
 
 COPY core/ core/
-COPY agents/todo/ agents/todo/
+COPY agents/tasks/ agents/tasks/
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
-WORKDIR /app/agents/todo
+WORKDIR /app/agents/tasks
 CMD ["python", "main.py"]

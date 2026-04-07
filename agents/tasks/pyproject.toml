@@ -1,10 +1,11 @@
 [project]
-name = "plexus-todo"
+name = "plexus-tasks"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "plexus-core",
     "uvicorn[standard]>=0.42",
+    "todoist-api-python",
 ]
 
 [tool.uv]

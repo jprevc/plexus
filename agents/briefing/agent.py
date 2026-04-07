@@ -1,4 +1,4 @@
-"""Briefing agent: compiles a morning briefing from news, calendar, and TODO agents via MCP."""
+"""Briefing agent: compiles a morning briefing from news, calendar, and tasks agents via MCP."""
 
 from __future__ import annotations
 
@@ -30,13 +30,13 @@ class BriefingAgent(BaseAgent):
             os.environ.get("CALENDAR_AGENT_MCP_URL", "http://calendar-agent:8002/mcp/"),
             tool_prefix="calendar",
         )
-        todo_mcp = MCPServerStreamableHTTP(
-            os.environ.get("TODO_AGENT_MCP_URL", "http://todo-agent:8003/mcp/"),
-            tool_prefix="todo",
+        tasks_mcp = MCPServerStreamableHTTP(
+            os.environ.get("TASKS_AGENT_MCP_URL", "http://tasks-agent:8003/mcp/"),
+            tool_prefix="tasks",
         )
         return Agent(
             model=self.config.agent.model,
-            toolsets=[news_mcp, calendar_mcp, todo_mcp],
+            toolsets=[news_mcp, calendar_mcp, tasks_mcp],
             system_prompt=f"{self._static_system_prompt()}\n\n{self._config_system_prompt()}",
         )
 
@@ -48,13 +48,13 @@ class BriefingAgent(BaseAgent):
             "using the 'news_chat' or 'news_*' tools.\n"
             "2. Listing today's calendar events using the 'calendar_get_todays_events' "
             "or 'calendar_*' tools.\n"
-            "3. Showing pending high-priority tasks using the 'todo_chat' or 'todo_*' tools.\n"
+            "3. Showing pending high-priority tasks using the 'tasks_get_high_priority_tasks' or 'tasks_*' tools.\n"
             "Keep each section short. Avoid repeating topics already covered in previous briefings."
         )
 
     def _register_routes(self, app: FastAPI) -> None:
         # Override to wrap agent.run() with run_mcp_servers() so MCP toolsets
-        # (news/calendar/todo) are active for every chat request.
+        # (news/calendar/tasks) are active for every chat request.
 
         @app.get("/health")
         async def health() -> dict:
