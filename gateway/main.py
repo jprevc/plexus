@@ -13,9 +13,12 @@ Slash commands:
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 
+import httpx
+from openai import AsyncOpenAI
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import NetworkError
 from telegram.ext import (
@@ -108,6 +111,52 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
         logger.exception("Unhandled exception", exc_info=context.error)
 
 
+async def _transcribe_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
+    """Download the Telegram voice message and transcribe it via OpenAI Whisper."""
+    voice = update.message.voice
+    tg_file = await context.bot.get_file(voice.file_id)
+    buf = io.BytesIO()
+    await tg_file.download_to_memory(buf)
+    buf.seek(0)
+    buf.name = "voice.ogg"
+    client = AsyncOpenAI()
+    transcription = await client.audio.transcriptions.create(
+        model="whisper-1",
+        file=buf,
+    )
+    return transcription.text
+
+
+async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Transcribe an incoming voice message and forward it to the active agent."""
+    if not _is_allowed(update):
+        return
+    user_id = update.effective_user.id
+    try:
+        text = await _transcribe_voice(update, context)
+    except Exception as exc:
+        logger.exception("Voice transcription failed: %s", exc)
+        await update.message.reply_text("Sorry, I couldn't transcribe that voice message.")
+        return
+
+    if not text.strip():
+        await update.message.reply_text("Couldn't make out any speech in that recording.")
+        return
+
+    logger.debug("Voice transcribed for user %s: %r", user_id, text)
+    agent_name = await session.get_active_agent(user_id)
+    history = await session.get_history(user_id, agent_name)
+
+    result = await route(agent_name, registry=session.registry, user_id=user_id, message=text, history=history)
+    if result.message_history:
+        await session.set_history(user_id, agent_name, result.message_history)
+    try:
+        await update.message.reply_text(result.reply, parse_mode="Markdown")
+    except Exception:
+        logger.debug("Markdown reply failed, retrying as plain text.")
+        await update.message.reply_text(result.reply)
+
+
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not _is_allowed(update):
         return
@@ -126,6 +175,55 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await update.message.reply_text(result.reply)
 
 
+async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Download an incoming photo and send it to the documents agent for ingestion."""
+    if not _is_allowed(update):
+        return
+
+    await update.message.reply_text("Received your document image, processing...")
+
+    photo = update.message.photo[-1]
+    tg_file = await context.bot.get_file(photo.file_id)
+    buf = io.BytesIO()
+    await tg_file.download_to_memory(buf)
+    buf.seek(0)
+
+    user_id = str(update.effective_user.id)
+    filename = f"{photo.file_id}.jpg"
+    docs_url = os.environ.get("DOCUMENTS_AGENT_URL", "http://documents-agent:8007")
+
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{docs_url}/ingest",
+                data={"user_id": user_id},
+                files={"file": (filename, buf, "image/jpeg")},
+                timeout=120.0,
+            )
+        resp.raise_for_status()
+        result = resp.json()
+    except Exception as exc:
+        logger.exception("Document ingestion request failed: %s", exc)
+        await update.message.reply_text("Sorry, I couldn't process that document image.")
+        return
+
+    if "error" in result:
+        await update.message.reply_text(f"Document ingestion failed: {result['error']}")
+        return
+
+    reply = (
+        f"Document stored successfully!\n\n"
+        f"*{result.get('filename', 'document')}*\n"
+        f"_{result.get('summary', '')}_\n\n"
+        f"Chunks indexed: {result.get('chunk_count', 0)}\n"
+        f"Switch to the *documents* agent to ask questions about your stored documents."
+    )
+    try:
+        await update.message.reply_text(reply, parse_mode="Markdown")
+    except Exception:
+        await update.message.reply_text(reply)
+
+
 def main() -> None:
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     app = Application.builder().token(token).build()
@@ -135,6 +233,8 @@ def main() -> None:
     # Catch-all for any slash command → dynamic agent switch
     app.add_handler(MessageHandler(filters.COMMAND, cmd_switch_agent))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_handler(MessageHandler(filters.VOICE, handle_voice))
+    app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     app.add_error_handler(error_handler)
 
     logger.info("Gateway bot started.")
