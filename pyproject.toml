@@ -9,4 +9,5 @@ members = [
     "agents/tutor",
     "agents/orchestrator",
     "agents/documents",
+    "agents/finance",
 ]

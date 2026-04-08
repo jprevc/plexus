@@ -6,7 +6,9 @@ import logging
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
+import httpx
+from fastapi import FastAPI, Form, UploadFile
+from openai import AsyncOpenAI
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 from pydantic_ai.mcp import MCPServerStreamableHTTP
@@ -42,9 +44,13 @@ class OrchestratorAgent(BaseAgent):
             os.environ.get("DOCUMENTS_AGENT_MCP_URL", "http://documents-agent:8007/mcp/"),
             tool_prefix="documents",
         )
+        finance_mcp = MCPServerStreamableHTTP(
+            os.environ.get("FINANCE_AGENT_MCP_URL", "http://finance-agent:8008/mcp/"),
+            tool_prefix="finance",
+        )
         return Agent(
             model=self.config.agent.model,
-            toolsets=[news_mcp, calendar_mcp, tasks_mcp, tutor_mcp, documents_mcp],
+            toolsets=[news_mcp, calendar_mcp, tasks_mcp, tutor_mcp, documents_mcp, finance_mcp],
             system_prompt=f"{self._static_system_prompt()}\n\n{self._config_system_prompt()}",
         )
 
@@ -59,6 +65,8 @@ class OrchestratorAgent(BaseAgent):
             "- 'documents_*' tools for searching or retrieving stored personal documents "
             "(receipts, invoices, letters, tax documents, etc.). Always pass the user_id "
             "field (from the [user_id: ...] prefix in the message) when calling documents_* tools.\n"
+            "- 'finance_*' tools for logging expenses, spending queries, financial summaries, and savings advice. "
+            "Use finance_create_expense when the user describes a purchase or payment.\n"
             "Pick the most appropriate tool(s) based on the user's intent. "
             "You may call multiple tools in a single turn if the request spans several domains. "
             "If a request is ambiguous, make a reasonable assumption and proceed."
@@ -110,3 +118,88 @@ class OrchestratorAgent(BaseAgent):
             except Exception:
                 logger.debug("mem0 unavailable; skipping memory write.")
             return ChatResponse(reply=reply, message_history=serialized_history)
+
+        @app.post("/ingest")
+        async def ingest(
+            file: UploadFile,
+            user_id: str = Form(...),
+            caption: str = Form(default=""),
+        ) -> dict:
+            """Classify an incoming file and forward it to the appropriate agent for ingestion."""
+            file_bytes = await file.read()
+            filename = file.filename or "upload"
+            mime = file.content_type or "application/octet-stream"
+
+            destination = await _classify_file(filename, mime, caption)
+            logger.info(
+                "Ingest classification: filename=%s mime=%s caption=%r → %s",
+                filename, mime, caption, destination,
+            )
+
+            finance_url = os.environ.get("FINANCE_AGENT_URL", "http://finance-agent:8008")
+            docs_url = os.environ.get("DOCUMENTS_AGENT_URL", "http://documents-agent:8007")
+
+            try:
+                async with httpx.AsyncClient() as client:
+                    if destination == "receipt":
+                        resp = await client.post(
+                            f"{finance_url}/ingest/receipt",
+                            data={"user_id": user_id, "caption": caption},
+                            files={"file": (filename, file_bytes, mime)},
+                            timeout=120.0,
+                        )
+                    elif destination == "statement":
+                        resp = await client.post(
+                            f"{finance_url}/ingest/statement",
+                            data={"user_id": user_id},
+                            files={"file": (filename, file_bytes, mime)},
+                            timeout=180.0,
+                        )
+                    else:
+                        resp = await client.post(
+                            f"{docs_url}/ingest",
+                            data={"user_id": user_id},
+                            files={"file": (filename, file_bytes, mime)},
+                            timeout=120.0,
+                        )
+                resp.raise_for_status()
+                return resp.json()
+            except Exception as exc:
+                logger.exception("File forwarding failed (destination=%s): %s", destination, exc)
+                return {"error": str(exc)}
+
+
+async def _classify_file(filename: str, mime: str, caption: str) -> str:
+    """Ask the LLM to classify a file as 'receipt', 'statement', or 'document'.
+
+    Returns one of: 'receipt', 'statement', 'document'.
+    """
+    client = AsyncOpenAI()
+    response = await client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Classify a file sent by a user into exactly one of these categories:\n"
+                    "- 'receipt': a photo or image of a purchase receipt or expense\n"
+                    "- 'statement': a bank statement or financial statement PDF\n"
+                    "- 'document': anything else (letter, invoice, contract, ID, etc.)\n\n"
+                    "Reply with only the single word: receipt, statement, or document."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Filename: {filename}\n"
+                    f"MIME type: {mime}\n"
+                    f"User caption: {caption or '(none)'}"
+                ),
+            },
+        ],
+        max_tokens=10,
+    )
+    classification = (response.choices[0].message.content or "document").strip().lower()
+    if classification not in ("receipt", "statement", "document"):
+        classification = "document"
+    return classification

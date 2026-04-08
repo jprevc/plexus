@@ -175,12 +175,48 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await update.message.reply_text(result.reply)
 
 
+async def _forward_file_to_orchestrator(
+    update: Update,
+    buf: io.BytesIO,
+    filename: str,
+    mime: str,
+    user_id: str,
+    caption: str,
+) -> None:
+    """Send a file to the orchestrator /ingest endpoint and reply with the result."""
+    orchestrator_url = os.environ.get("ORCHESTRATOR_AGENT_URL", "http://orchestrator-agent:8006")
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{orchestrator_url}/ingest",
+                data={"user_id": user_id, "caption": caption},
+                files={"file": (filename, buf, mime)},
+                timeout=180.0,
+            )
+        resp.raise_for_status()
+        result = resp.json()
+    except Exception as exc:
+        logger.exception("Orchestrator file ingestion failed: %s", exc)
+        await update.message.reply_text("Sorry, I couldn't process that file.")
+        return
+
+    if "error" in result:
+        await update.message.reply_text(f"File ingestion failed: {result['error']}")
+        return
+
+    reply = result.get("message", "File processed.")
+    try:
+        await update.message.reply_text(reply, parse_mode="Markdown")
+    except Exception:
+        await update.message.reply_text(reply)
+
+
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Download an incoming photo and send it to the documents agent for ingestion."""
+    """Download an incoming photo and forward to the orchestrator for routing."""
     if not _is_allowed(update):
         return
 
-    await update.message.reply_text("Received your document image, processing...")
+    await update.message.reply_text("Received image, processing...")
 
     photo = update.message.photo[-1]
     tg_file = await context.bot.get_file(photo.file_id)
@@ -189,37 +225,31 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     buf.seek(0)
 
     user_id = str(update.effective_user.id)
-    filename = f"{photo.file_id}.jpg"
-    docs_url = os.environ.get("DOCUMENTS_AGENT_URL", "http://documents-agent:8007")
-
-    try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(
-                f"{docs_url}/ingest",
-                data={"user_id": user_id},
-                files={"file": (filename, buf, "image/jpeg")},
-                timeout=120.0,
-            )
-        resp.raise_for_status()
-        result = resp.json()
-    except Exception as exc:
-        logger.exception("Document ingestion request failed: %s", exc)
-        await update.message.reply_text("Sorry, I couldn't process that document image.")
-        return
-
-    if "error" in result:
-        await update.message.reply_text(f"Document ingestion failed: {result['error']}")
-        return
-
-    reply = (
-        f"Document stored \u2014 {result.get('chunk_count', 0)} chunk(s) indexed.\n\n"
-        f"_{result.get('summary', '')}_\n\n"
-        f"You can now ask me anything about it, e.g. \u201cWhat does my tax document say about income?\u201d"
+    caption = update.message.caption or ""
+    await _forward_file_to_orchestrator(
+        update, buf, f"{photo.file_id}.jpg", "image/jpeg", user_id, caption
     )
-    try:
-        await update.message.reply_text(reply, parse_mode="Markdown")
-    except Exception:
-        await update.message.reply_text(reply)
+
+
+async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Download a document file and forward to the orchestrator for routing."""
+    if not _is_allowed(update):
+        return
+
+    await update.message.reply_text("Received file, processing...")
+
+    doc = update.message.document
+    mime = doc.mime_type or "application/octet-stream"
+    user_id = str(update.effective_user.id)
+    filename = doc.file_name or doc.file_id
+    caption = update.message.caption or ""
+
+    tg_file = await context.bot.get_file(doc.file_id)
+    buf = io.BytesIO()
+    await tg_file.download_to_memory(buf)
+    buf.seek(0)
+
+    await _forward_file_to_orchestrator(update, buf, filename, mime, user_id, caption)
 
 
 def main() -> None:
@@ -233,6 +263,7 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     app.add_handler(MessageHandler(filters.VOICE, handle_voice))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+    app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.add_error_handler(error_handler)
 
     logger.info("Gateway bot started.")
