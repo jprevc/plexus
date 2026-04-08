@@ -118,23 +118,27 @@ class DocumentsAgent(BaseAgent):
 
     def _register_mcp_tools(self) -> None:
         agent = self
-        default_user = os.environ.get("USER_ID", "default")
+        default_user = os.environ.get("USER_ID", "")
 
         @self.mcp.tool(
             name="search_documents",
             description="Search the user's stored documents by topic or content.",
         )
-        async def mcp_search_documents(query: str, limit: int = 5) -> list[dict]:
+        async def mcp_search_documents(query: str, user_id: str = "", limit: int = 5) -> list[dict]:
             if agent.store is None:
                 return []
-            return await agent.store.search_chunks(query, default_user, min(limit, 10))
+            uid = user_id or default_user
+            if not uid:
+                return []
+            return await agent.store.search_chunks(query, uid, min(limit, 10))
 
         @self.mcp.tool(
             name="chat",
             description="Query the documents agent with a natural-language prompt.",
         )
-        async def mcp_chat(prompt: str) -> str:
-            deps = DocumentsDeps(user_id=default_user)
+        async def mcp_chat(prompt: str, user_id: str = "") -> str:
+            uid = user_id or default_user or "default"
+            deps = DocumentsDeps(user_id=uid)
             result = await agent.agent.run(prompt, deps=deps)
             return str(result.output)
 

@@ -57,7 +57,8 @@ class OrchestratorAgent(BaseAgent):
             "- 'tasks_*' tools for managing to-do items, tasks, and priorities.\n"
             "- 'tutor_*' tools for learning, explanations, tutorials, or educational content.\n"
             "- 'documents_*' tools for searching or retrieving stored personal documents "
-            "(receipts, invoices, letters, tax documents, etc.).\n"
+            "(receipts, invoices, letters, tax documents, etc.). Always pass the user_id "
+            "field (from the [user_id: ...] prefix in the message) when calling documents_* tools.\n"
             "Pick the most appropriate tool(s) based on the user's intent. "
             "You may call multiple tools in a single turn if the request spans several domains. "
             "If a request is ambiguous, make a reasonable assumption and proceed."
@@ -82,6 +83,9 @@ class OrchestratorAgent(BaseAgent):
             prompt = req.message
             if memory_ctx:
                 prompt = f"{memory_ctx}\n\n{req.message}"
+
+            user_id_ctx = f"[user_id: {req.user_id}]"
+            prompt = f"{user_id_ctx}\n{prompt}"
 
             try:
                 async with self.agent.run_mcp_servers():
