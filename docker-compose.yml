@@ -87,6 +87,7 @@ services:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       REDIS_URL: redis://redis:6379
       DEFAULT_AGENT: orchestrator
+      DOCUMENTS_AGENT_URL: http://documents-agent:8007
     depends_on:
       redis:
         condition: service_healthy
@@ -185,6 +186,7 @@ services:
       CALENDAR_AGENT_MCP_URL: http://calendar-agent:8002/mcp/
       TASKS_AGENT_MCP_URL: http://tasks-agent:8003/mcp/
       TUTOR_AGENT_MCP_URL: http://tutor-agent:8005/mcp/
+      DOCUMENTS_AGENT_MCP_URL: http://documents-agent:8007/mcp/
     ports:
       - "8006:8006"
     depends_on:
@@ -200,7 +202,34 @@ services:
         condition: service_started
       tutor-agent:
         condition: service_started
+      documents-agent:
+        condition: service_started
+
+  documents-agent:
+    build:
+      context: .
+      dockerfile: agents/documents/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
+      MEM0_API_URL: http://mem0:8000
+      REDIS_URL: redis://redis:6379
+      QDRANT_URL: http://qdrant:6333
+      DATA_DIR: /app/data
+    volumes:
+      - documents_data:/app/data
+    ports:
+      - "8007:8007"
+    depends_on:
+      redis:
+        condition: service_healthy
+      mem0:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
 
 
 volumes:
   redis_data:
+  documents_data:

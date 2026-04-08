@@ -1,0 +1,5 @@
+agent:
+  name: documents
+  description: "Stores, transcribes, and searches personal document images"
+  port: 8007
+  model: openai:gpt-4o-mini

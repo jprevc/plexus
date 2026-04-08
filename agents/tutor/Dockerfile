@@ -16,6 +16,8 @@ COPY agents/calendar/pyproject.toml agents/calendar/pyproject.toml
 COPY agents/tasks/pyproject.toml agents/tasks/pyproject.toml
 COPY agents/briefing/pyproject.toml agents/briefing/pyproject.toml
 COPY agents/tutor/pyproject.toml agents/tutor/pyproject.toml
+COPY agents/orchestrator/pyproject.toml agents/orchestrator/pyproject.toml
+COPY agents/documents/pyproject.toml agents/documents/pyproject.toml
 COPY uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace

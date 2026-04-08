@@ -212,11 +212,9 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         return
 
     reply = (
-        f"Document stored successfully!\n\n"
-        f"*{result.get('filename', 'document')}*\n"
+        f"Document stored \u2014 {result.get('chunk_count', 0)} chunk(s) indexed.\n\n"
         f"_{result.get('summary', '')}_\n\n"
-        f"Chunks indexed: {result.get('chunk_count', 0)}\n"
-        f"Switch to the *documents* agent to ask questions about your stored documents."
+        f"You can now ask me anything about it, e.g. \u201cWhat does my tax document say about income?\u201d"
     )
     try:
         await update.message.reply_text(reply, parse_mode="Markdown")

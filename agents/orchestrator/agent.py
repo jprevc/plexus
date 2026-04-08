@@ -38,9 +38,13 @@ class OrchestratorAgent(BaseAgent):
             os.environ.get("TUTOR_AGENT_MCP_URL", "http://tutor-agent:8005/mcp/"),
             tool_prefix="tutor",
         )
+        documents_mcp = MCPServerStreamableHTTP(
+            os.environ.get("DOCUMENTS_AGENT_MCP_URL", "http://documents-agent:8007/mcp/"),
+            tool_prefix="documents",
+        )
         return Agent(
             model=self.config.agent.model,
-            toolsets=[news_mcp, calendar_mcp, tasks_mcp, tutor_mcp],
+            toolsets=[news_mcp, calendar_mcp, tasks_mcp, tutor_mcp, documents_mcp],
             system_prompt=f"{self._static_system_prompt()}\n\n{self._config_system_prompt()}",
         )
 
@@ -52,6 +56,8 @@ class OrchestratorAgent(BaseAgent):
             "- 'calendar_*' tools for managing or querying calendar events and schedules.\n"
             "- 'tasks_*' tools for managing to-do items, tasks, and priorities.\n"
             "- 'tutor_*' tools for learning, explanations, tutorials, or educational content.\n"
+            "- 'documents_*' tools for searching or retrieving stored personal documents "
+            "(receipts, invoices, letters, tax documents, etc.).\n"
             "Pick the most appropriate tool(s) based on the user's intent. "
             "You may call multiple tools in a single turn if the request spans several domains. "
             "If a request is ambiguous, make a reasonable assumption and proceed."
