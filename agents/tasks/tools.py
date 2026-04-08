@@ -116,10 +116,14 @@ def update_task(
         kwargs["priority"] = _PRIORITY_TO_TODOIST.get(priority, 2)
     if due_date is not None:
         kwargs["due_string"] = due_date if due_date else "no date"
+
     if project_id is not None:
-        kwargs["project_id"] = project_id
+        _api.move_task(task_id, project_id=project_id)
 
     if not kwargs:
+        if project_id is not None:
+            task = _api.get_task(task_id)
+            return _task_to_dict(task)
         return {"error": "No fields to update were provided."}
 
     task = _api.update_task(task_id, **kwargs)
