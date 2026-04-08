@@ -22,7 +22,7 @@ class TasksAgent(BaseAgent):
         )
 
     def _register_tools(self) -> None:
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def get_tasks(include_done: bool = False) -> list[dict]:
             """List the user's tasks from Todoist.
 
@@ -30,7 +30,7 @@ class TasksAgent(BaseAgent):
             """
             return list_tasks(include_done=include_done)
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def quick_add(text: str) -> dict:
             """Add a task using Todoist's Quick Add syntax with natural-language parsing.
 
@@ -41,7 +41,7 @@ class TasksAgent(BaseAgent):
             """
             return quick_add_task(text)
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def create_task(
             title: str,
             description: str = "",
@@ -57,13 +57,14 @@ class TasksAgent(BaseAgent):
             """
             return add_task(title=title, description=description, priority=priority, due_date=due_date)
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def edit_task(
             task_id: str,
             title: str = "",
             description: str = "",
             priority: str = "",
             due_date: str = "",
+            project_id: str = "",
         ) -> dict:
             """Update fields on an existing task. Only the fields you provide will change.
 
@@ -75,6 +76,7 @@ class TasksAgent(BaseAgent):
             :param description: New description (leave empty to keep existing).
             :param priority: New priority — ``low``, ``medium``, ``high``, or ``urgent`` (leave empty to keep).
             :param due_date: New due date, ``"clear"`` to remove, or empty to keep existing.
+            :param project_id: ID of the project to move the task to (leave empty to keep existing).
             """
             return update_task(
                 task_id=task_id,
@@ -82,9 +84,10 @@ class TasksAgent(BaseAgent):
                 description=description or None,
                 priority=priority or None,
                 due_date="" if due_date == "clear" else (due_date or None),
+                project_id=project_id or None,
             )
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def mark_done(task_id: str) -> dict:
             """Mark a task as completed.
 
@@ -92,7 +95,7 @@ class TasksAgent(BaseAgent):
             """
             return complete_task(task_id)
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def remove_task(task_id: str) -> dict:
             """Delete a task permanently.
 
@@ -154,3 +157,4 @@ class TasksAgent(BaseAgent):
                     line += f" — due {due}"
                 lines.append(line)
             return "\n".join(lines)
+

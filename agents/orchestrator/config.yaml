@@ -1,5 +1,7 @@
 agent:
   name: orchestrator
-  description: "General-purpose orchestrator that routes requests to specialist agents"
+  description: "Main personal assistant — routes requests to specialist agents via MCP"
   port: 8006
   model: openai:gpt-4o-mini
+  schedule: "0 7 * * *"
+  telegram_notify: true

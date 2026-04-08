@@ -28,7 +28,7 @@ class CalendarAgent(BaseAgent):
         )
 
     def _register_tools(self) -> None:
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def get_upcoming_events(
             max_results: int = 10,
             time_min: str = "",
@@ -49,7 +49,7 @@ class CalendarAgent(BaseAgent):
                 query=query or None,
             )
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def add_event(
             summary: str,
             start: str,
@@ -73,7 +73,7 @@ class CalendarAgent(BaseAgent):
                 location=location,
             )
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def edit_event(
             event_id: str,
             summary: str = "",
@@ -100,7 +100,7 @@ class CalendarAgent(BaseAgent):
                 location=location or None,
             )
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         def remove_event(event_id: str) -> dict:
             """Delete a calendar event by its ID.
 

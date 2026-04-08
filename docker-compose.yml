@@ -151,33 +151,6 @@ services:
       mem0:
         condition: service_healthy
 
-  briefing-agent:
-    build:
-      context: .
-      dockerfile: agents/briefing/Dockerfile
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
-      MEM0_API_URL: http://mem0:8000
-      REDIS_URL: redis://redis:6379
-      NEWS_AGENT_MCP_URL: http://news-agent:8001/mcp/
-      CALENDAR_AGENT_MCP_URL: http://calendar-agent:8002/mcp/
-      TASKS_AGENT_MCP_URL: http://tasks-agent:8003/mcp/
-    ports:
-      - "8004:8004"
-    depends_on:
-      redis:
-        condition: service_healthy
-      mem0:
-        condition: service_healthy
-      news-agent:
-        condition: service_started
-      calendar-agent:
-        condition: service_started
-      tasks-agent:
-        condition: service_started
-
   tutor-agent:
     build:
       context: .

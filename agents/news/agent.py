@@ -120,7 +120,7 @@ class NewsAgent(BaseAgent):
         )
 
     def _register_tools(self) -> None:
-        @self.agent.tool_plain
+        @self._register_shared_tool
         async def get_article_text(url: str) -> dict:
             """Fetch and extract the full text of a web article.
 
@@ -130,7 +130,7 @@ class NewsAgent(BaseAgent):
             """
             return await fetch_article_text(url=url)
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         async def get_rss_feed(url: str, max_items: int = 10) -> list[dict]:
             """Fetch and parse an RSS feed by URL.
 
@@ -143,33 +143,34 @@ class NewsAgent(BaseAgent):
             max_items = min(max(1, max_items), 20)
             return await fetch_rss_feed(url=url, max_items=max_items)
 
-        if self._providers:
+        @self._register_shared_tool
+        async def search_news(
+            query: str, provider: str, max_results: int = 10
+        ) -> list[dict]:
+            """Search for news articles using a specific provider.
+
+            :param query: Topic or keywords to search for.
+            :param provider: Name of the provider to use (e.g. "newsdata", "newsapi", "worldnews", "serpapi").
+            :param max_results: Maximum number of articles to return (1–20).
+            """
             providers = self._providers
+            if not providers:
+                return [{"error": "No news providers are configured."}]
 
-            @self.agent.tool_plain
-            async def search_news(
-                query: str, provider: str, max_results: int = 10
-            ) -> list[dict]:
-                """Search for news articles using a specific provider.
+            if provider not in providers:
+                available = ", ".join(providers)
+                return [{"error": f"Unknown provider {provider!r}. Available: {available}"}]
 
-                :param query: Topic or keywords to search for.
-                :param provider: Name of the provider to use (e.g. "newsdata", "newsapi", "worldnews", "serpapi").
-                :param max_results: Maximum number of articles to return (1–20).
-                """
-                if provider not in providers:
-                    available = ", ".join(providers)
-                    return [{"error": f"Unknown provider {provider!r}. Available: {available}"}]
+            instance, _desc = providers[provider]
 
-                instance, _desc = providers[provider]
+            if not instance.has_budget():
+                return [{"error": f"Provider {provider!r} has no remaining budget. Try another provider."}]
 
-                if not instance.has_budget():
-                    return [{"error": f"Provider {provider!r} has no remaining budget. Try another provider."}]
-
-                max_results = min(max(1, max_results), 20)
-                articles = await instance.search(query, max_results)
-                if not articles:
-                    return [{"error": f"Provider {provider!r} returned no results. Try another provider or different keywords."}]
-                return [dict(a) for a in articles]
+            max_results = min(max(1, max_results), 20)
+            articles = await instance.search(query, max_results)
+            if not articles:
+                return [{"error": f"Provider {provider!r} returned no results. Try another provider or different keywords."}]
+            return [dict(a) for a in articles]
 
     def _register_mcp_tools(self) -> None:
         """Expose targeted MCP tools for peer agents (e.g. briefing agent)."""

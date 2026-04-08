@@ -95,6 +95,7 @@ def update_task(
     description: str | None = None,
     priority: str | None = None,
     due_date: str | None = None,
+    project_id: str | None = None,
 ) -> dict[str, Any]:
     """Update fields of an existing task (partial update — only provided fields change).
 
@@ -103,6 +104,7 @@ def update_task(
     :param description: New description (optional).
     :param priority: New priority — one of ``low``, ``medium``, ``high``, or ``urgent`` (optional).
     :param due_date: New due date as a natural-language string, or ``""`` to clear it (optional).
+    :param project_id: ID of the project to move the task to (optional).
     """
     kwargs: dict[str, Any] = {}
 
@@ -114,6 +116,8 @@ def update_task(
         kwargs["priority"] = _PRIORITY_TO_TODOIST.get(priority, 2)
     if due_date is not None:
         kwargs["due_string"] = due_date if due_date else "no date"
+    if project_id is not None:
+        kwargs["project_id"] = project_id
 
     if not kwargs:
         return {"error": "No fields to update were provided."}

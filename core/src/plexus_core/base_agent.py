@@ -125,6 +125,16 @@ class BaseAgent:
     def _register_tools(self) -> None:
         """Override in subclasses to register agent-specific LLM tools."""
 
+    def _register_shared_tool(self, fn: Callable) -> Callable:
+        """Register a callable as a tool on both the PydanticAI agent and the MCP server.
+
+        Use as a decorator in _register_tools() for any tool that should be
+        reachable both by the agent's own LLM and by peer agents via MCP.
+        """
+        self.agent.tool_plain(fn)
+        self.mcp.tool(fn)
+        return fn
+
     def _register_config_tools(self) -> None:
         """Register ``get_config`` and ``update_config`` tools on the LLM agent."""
         config_path = self._config_path

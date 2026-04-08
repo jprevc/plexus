@@ -29,7 +29,7 @@ class TutorAgent(BaseAgent):
         )
 
     def _register_tools(self) -> None:
-        @self.agent.tool_plain
+        @self._register_shared_tool
         async def find_resources(
             topic: str,
             skill_level: str = "beginner",
@@ -53,7 +53,7 @@ class TutorAgent(BaseAgent):
                 max_youtube=max_youtube,
             )
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         async def find_web_resources(
             topic: str,
             skill_level: str = "beginner",
@@ -73,7 +73,7 @@ class TutorAgent(BaseAgent):
                 max_results=max_results,
             )
 
-        @self.agent.tool_plain
+        @self._register_shared_tool
         async def find_youtube_tutorials(
             topic: str,
             max_results: int = 5,
