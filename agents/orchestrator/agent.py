@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import logging
 import os
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 class OrchestratorAgent(BaseAgent):
     def __init__(self) -> None:
         self._openai: AsyncOpenAI | None = None
+        self._mcp_exit_stack: contextlib.AsyncExitStack | None = None
         super().__init__(Path(__file__).parent / "config.yaml")
         self._register_all_tools()
 
@@ -93,7 +95,14 @@ class OrchestratorAgent(BaseAgent):
 
     async def _on_startup(self) -> None:
         self._openai = AsyncOpenAI()
+        self._mcp_exit_stack = contextlib.AsyncExitStack()
+        await self._mcp_exit_stack.enter_async_context(self.agent.run_mcp_servers())
         await super()._on_startup()
+
+    async def _on_shutdown(self) -> None:
+        if self._mcp_exit_stack:
+            await self._mcp_exit_stack.aclose()
+        await super()._on_shutdown()
 
     def _register_routes(self, app: FastAPI) -> None:
         agent_self = self
@@ -130,8 +139,7 @@ class OrchestratorAgent(BaseAgent):
             )
 
             try:
-                async with agent_self.agent.run_mcp_servers():
-                    result = await agent_self.agent.run(prompt)
+                result = await agent_self.agent.run(prompt)
                 serialized_history = ModelMessagesTypeAdapter.dump_python(
                     result.new_messages(), mode="json"
                 )
@@ -156,8 +164,7 @@ class OrchestratorAgent(BaseAgent):
                 prompt = f"{memory_ctx}\n\n{req.message}"
 
             try:
-                async with agent_self.agent.run_mcp_servers():
-                    result = await agent_self.agent.run(prompt, message_history=message_history)
+                result = await agent_self.agent.run(prompt, message_history=message_history)
             except Exception as exc:
                 logger.exception("Orchestrator agent MCP run failed: %s", exc)
                 return ChatResponse(
