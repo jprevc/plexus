@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import logging
 import re
 from datetime import datetime, timezone
@@ -31,12 +32,32 @@ _REFUSAL_PHRASES = (
 )
 
 
+def _to_jpeg(image_bytes: bytes) -> bytes:
+    """Convert any image format (including HEIC) to JPEG for OpenAI vision compatibility."""
+    from PIL import Image
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    try:
+        img = Image.open(io.BytesIO(image_bytes))
+    except Exception as exc:
+        raise ValueError(
+            "Could not read this image. Please send it as JPEG, PNG, or WebP. "
+            f"(Error: {exc})"
+        ) from exc
+    if img.mode in ("RGBA", "P", "LA"):
+        img = img.convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
+
+
 async def transcribe_image(client: AsyncOpenAI, image_bytes: bytes) -> tuple[str, str]:
     """Transcribe a document image and return (transcription, summary).
 
     Uses GPT-4o vision to extract all text from the image and produce a brief summary.
     Raises ValueError if the model refuses to process the image.
     """
+    image_bytes = _to_jpeg(image_bytes)
     b64 = base64.standard_b64encode(image_bytes).decode()
     response = await client.chat.completions.create(
         model="gpt-4o",

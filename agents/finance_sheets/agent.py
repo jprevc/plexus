@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import logging
 import os
@@ -438,6 +439,25 @@ class FinanceSheetsAgent(BaseAgent):
 # Helpers
 # ------------------------------------------------------------------
 
+def _to_jpeg(image_bytes: bytes) -> bytes:
+    """Convert any image format (including HEIC) to JPEG for OpenAI vision compatibility."""
+    from PIL import Image
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    try:
+        img = Image.open(io.BytesIO(image_bytes))
+    except Exception as exc:
+        raise ValueError(
+            "Could not read this image. Please send it as JPEG, PNG, or WebP. "
+            f"(Error: {exc})"
+        ) from exc
+    if img.mode in ("RGBA", "P", "LA"):
+        img = img.convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=90)
+    return buf.getvalue()
+
+
 def _resolve_period(period: str) -> tuple[str, str]:
     """Resolve a natural period string to (start, end) ISO date strings."""
     today = date.today()
@@ -657,6 +677,8 @@ async def _ingest_receipt(
     - All rows share a receipt_id UUID for bank reconciliation
     - Each row's 'items' column lists the individual items in that category
     """
+    # Normalise to JPEG so OpenAI always receives a supported format
+    image_bytes = _to_jpeg(image_bytes)
     b64 = base64.b64encode(image_bytes).decode()
     caption_hint = f"\n\nAdditional context from the user: {caption}" if caption else ""
     response = await openai_client.chat.completions.create(

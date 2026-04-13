@@ -9,6 +9,8 @@ dependencies = [
     "aiosqlite>=0.20",
     "qdrant-client>=1.9",
     "python-multipart>=0.0.9",
+    "pillow>=10",
+    "pillow-heif>=0.18",
 ]
 
 [tool.uv]

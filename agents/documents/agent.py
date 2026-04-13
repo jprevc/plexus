@@ -16,7 +16,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter
 from plexus_core.base_agent import BaseAgent, ChatRequest, ChatResponse
 
 from db import DocumentStore
-from tools import ingest_document
+from tools import chunk_text, ingest_document
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +137,40 @@ class DocumentsAgent(BaseAgent):
             deps = DocumentsDeps(user_id=default_user)
             result = await agent.agent.run(prompt, deps=deps)
             return str(result.output)
+
+        @self.mcp.tool(
+            name="store_document",
+            description=(
+                "Store a document's text content in the personal document archive for future search. "
+                "Use this when the user uploads a letter, contract, invoice, report, or any document "
+                "worth keeping. The content will be chunked and indexed for semantic search."
+            ),
+        )
+        async def mcp_store_document(title: str, content: str) -> dict:
+            if agent.store is None:
+                return {"error": "Document store not initialised."}
+            from datetime import datetime, timezone
+            doc_id = uuid4().hex
+            chunks = chunk_text(content)
+            upload_date = datetime.now(timezone.utc).isoformat()
+            summary = content[:200] + ("..." if len(content) > 200 else "")
+            await agent.store.save_document(
+                doc_id=doc_id,
+                user_id=default_user,
+                filename=title,
+                image_path="",
+                transcription=content,
+                summary=summary,
+                chunk_count=len(chunks),
+            )
+            await agent.store.upsert_chunks(
+                doc_id=doc_id,
+                user_id=default_user,
+                doc_name=title,
+                upload_date=upload_date,
+                chunks=chunks,
+            )
+            return {"doc_id": doc_id, "title": title, "chunk_count": len(chunks)}
 
     # ------------------------------------------------------------------
     # FastAPI routes

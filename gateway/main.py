@@ -175,47 +175,79 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await update.message.reply_text(result.reply)
 
 
+async def _send_to_orchestrator(
+    file_bytes: bytes,
+    filename: str,
+    mime_type: str,
+    user_id: str,
+    caption: str = "",
+) -> dict:
+    """POST a file to the orchestrator's /ingest endpoint for classification and routing."""
+    orchestrator_url = os.environ.get("ORCHESTRATOR_AGENT_URL", "http://orchestrator-agent:8006")
+    async with httpx.AsyncClient(timeout=180.0) as client:
+        resp = await client.post(
+            f"{orchestrator_url}/ingest",
+            data={"user_id": user_id, "caption": caption},
+            files={"file": (filename, io.BytesIO(file_bytes), mime_type)},
+        )
+    resp.raise_for_status()
+    return resp.json()
+
+
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Download an incoming photo and send it to the documents agent for ingestion."""
+    """Download an incoming photo and forward to the orchestrator for classification."""
     if not _is_allowed(update):
         return
 
-    await update.message.reply_text("Received your document image, processing...")
+    await update.message.reply_text("Received your image, processing...")
 
     photo = update.message.photo[-1]
     tg_file = await context.bot.get_file(photo.file_id)
     buf = io.BytesIO()
     await tg_file.download_to_memory(buf)
-    buf.seek(0)
 
     user_id = str(update.effective_user.id)
-    filename = f"{photo.file_id}.jpg"
-    docs_url = os.environ.get("DOCUMENTS_AGENT_URL", "http://documents-agent:8007")
+    caption = update.message.caption or ""
 
     try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(
-                f"{docs_url}/ingest",
-                data={"user_id": user_id},
-                files={"file": (filename, buf, "image/jpeg")},
-                timeout=120.0,
-            )
-        resp.raise_for_status()
-        result = resp.json()
+        result = await _send_to_orchestrator(buf.getvalue(), f"{photo.file_id}.jpg", "image/jpeg", user_id, caption)
     except Exception as exc:
-        logger.exception("Document ingestion request failed: %s", exc)
-        await update.message.reply_text("Sorry, I couldn't process that document image.")
+        logger.exception("File ingestion request failed: %s", exc)
+        await update.message.reply_text("Sorry, I couldn't process that image.")
         return
 
-    if "error" in result:
-        await update.message.reply_text(f"Document ingestion failed: {result['error']}")
+    reply = result.get("reply") or result.get("error") or "File processed."
+    try:
+        await update.message.reply_text(reply, parse_mode="Markdown")
+    except Exception:
+        await update.message.reply_text(reply)
+
+
+async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Download an incoming file and forward to the orchestrator for classification."""
+    if not _is_allowed(update):
         return
 
-    reply = (
-        f"Document stored \u2014 {result.get('chunk_count', 0)} chunk(s) indexed.\n\n"
-        f"_{result.get('summary', '')}_\n\n"
-        f"You can now ask me anything about it, e.g. \u201cWhat does my tax document say about income?\u201d"
-    )
+    await update.message.reply_text("Received your file, processing...")
+
+    doc = update.message.document
+    tg_file = await context.bot.get_file(doc.file_id)
+    buf = io.BytesIO()
+    await tg_file.download_to_memory(buf)
+
+    user_id = str(update.effective_user.id)
+    filename = doc.file_name or doc.file_id
+    mime_type = doc.mime_type or "application/octet-stream"
+    caption = update.message.caption or ""
+
+    try:
+        result = await _send_to_orchestrator(buf.getvalue(), filename, mime_type, user_id, caption)
+    except Exception as exc:
+        logger.exception("File ingestion request failed: %s", exc)
+        await update.message.reply_text("Sorry, I couldn't process that file.")
+        return
+
+    reply = result.get("reply") or result.get("error") or "File processed."
     try:
         await update.message.reply_text(reply, parse_mode="Markdown")
     except Exception:
@@ -233,6 +265,7 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     app.add_handler(MessageHandler(filters.VOICE, handle_voice))
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+    app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.add_error_handler(error_handler)
 
     logger.info("Gateway bot started.")
