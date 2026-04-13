@@ -1,0 +1,7 @@
+agent:
+  name: finance_sheets
+  description: "Tracks personal finances: ingests bank statements and receipts, stores transactions in Google Sheets, and answers spending questions"
+  port: 8009
+  model: openai:gpt-4o-mini
+tools:
+  google_sheets_spreadsheet_id: ${GOOGLE_SHEETS_SPREADSHEET_ID}

@@ -211,3 +211,4 @@ class NewsAgent(BaseAgent):
                         lines.append(f"  {desc[:200]}")
 
             return "\n".join(lines) if lines else "No articles retrieved."
+

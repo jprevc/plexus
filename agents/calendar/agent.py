@@ -187,3 +187,4 @@ class CalendarAgent(BaseAgent):
                     line += f" @ {location}"
                 lines.append(line)
             return "\n".join(lines)
+

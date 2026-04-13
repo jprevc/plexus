@@ -13,7 +13,7 @@ members = [
     "plexus-calendar",
     "plexus-core",
     "plexus-documents",
-    "plexus-finance",
+    "plexus-finance-sheets",
     "plexus-gateway",
     "plexus-news",
     "plexus-orchestrator",
@@ -1058,6 +1058,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/f5/68/67f4947ed55d2e69f2cc199ab9fd85e0a0034d813bbeef84df6d2ba4d4b7/grpcio-1.80.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:31b9ac4ad1aa28ffee5503821fafd09e4da0a261ce1c1281c6c8da0423c83b6e", size = 7828477, upload-time = "2026-03-30T08:48:32.054Z" },
     { url = "https://files.pythonhosted.org/packages/44/b6/8d4096691b2e385e8271911a0de4f35f0a6c7d05aff7098e296c3de86939/grpcio-1.80.0-cp314-cp314-win32.whl", hash = "sha256:367ce30ba67d05e0592470428f0ec1c31714cab9ef19b8f2e37be1f4c7d32fae", size = 4218563, upload-time = "2026-03-30T08:48:34.538Z" },
     { url = "https://files.pythonhosted.org/packages/e5/8c/bbe6baf2557262834f2070cf668515fa308b2d38a4bbf771f8f7872a7036/grpcio-1.80.0-cp314-cp314-win_amd64.whl", hash = "sha256:3b01e1f5464c583d2f567b2e46ff0d516ef979978f72091fd81f5ab7fa6e2e7f", size = 5019457, upload-time = "2026-03-30T08:48:37.308Z" },
+]
+
+[[package]]
+name = "gspread"
+version = "6.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-auth" },
+    { name = "google-auth-oauthlib" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/91/83/42d1d813822ed016d77aabadc99b09de3b5bd68532fd6bae23fd62347c41/gspread-6.2.1.tar.gz", hash = "sha256:2c7c99f7c32ebea6ec0d36f2d5cbe8a2be5e8f2a48bde87ad1ea203eff32bd03", size = 82590, upload-time = "2025-05-14T15:56:25.254Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/27/76/563fb20dedd0e12794d9a12cfe0198458cc0501fdc7b034eee2166d035d5/gspread-6.2.1-py3-none-any.whl", hash = "sha256:6d4ec9f1c23ae3c704a9219026dac01f2b328ac70b96f1495055d453c4c184db", size = 59977, upload-time = "2025-05-14T15:56:24.014Z" },
 ]
 
 [[package]]
@@ -2220,11 +2233,12 @@ requires-dist = [
 ]
 
 [[package]]
-name = "plexus-finance"
+name = "plexus-finance-sheets"
 version = "0.1.0"
-source = { virtual = "agents/finance" }
+source = { virtual = "agents/finance_sheets" }
 dependencies = [
-    { name = "httpx" },
+    { name = "google-auth" },
+    { name = "gspread" },
     { name = "openai" },
     { name = "pdfplumber" },
     { name = "plexus-core" },
@@ -2234,7 +2248,8 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "httpx", specifier = ">=0.27" },
+    { name = "google-auth", specifier = ">=2" },
+    { name = "gspread", specifier = ">=6" },
     { name = "openai", specifier = ">=1.0" },
     { name = "pdfplumber", specifier = ">=0.11" },
     { name = "plexus-core", editable = "core" },
@@ -2293,13 +2308,19 @@ name = "plexus-orchestrator"
 version = "0.1.0"
 source = { virtual = "agents/orchestrator" }
 dependencies = [
+    { name = "httpx" },
+    { name = "openai" },
     { name = "plexus-core" },
+    { name = "python-multipart" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "openai", specifier = ">=1.0" },
     { name = "plexus-core", editable = "core" },
+    { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.42" },
 ]
 

@@ -1,0 +1,271 @@
+"""Google Sheets client for the finance_sheets agent.
+
+Wraps gspread with async-friendly calls (sync run in a thread pool).
+All mutations are on the 'Transactions' sheet; reads also hit 'Monthly Summary'.
+
+Sheet columns (1-indexed):
+  A=id  B=date  C=amount  D=description  E=category  F=source  G=reconciled
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import tempfile
+import uuid
+from datetime import date, timedelta
+from functools import partial
+from typing import Any
+
+import gspread
+from gspread import Spreadsheet, Worksheet
+from google.oauth2.service_account import Credentials
+
+SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive",
+]
+
+TRANSACTIONS_SHEET = "Transactions"
+SUMMARY_SHEET = "Monthly Summary"
+
+# Column indices (0-based for list access, 1-based for gspread API)
+COL_ID = 0
+COL_DATE = 1
+COL_AMOUNT = 2
+COL_DESCRIPTION = 3
+COL_CATEGORY = 4
+COL_SOURCE = 5
+COL_RECONCILED = 6
+HEADER = ["id", "date", "amount", "description", "category", "source", "reconciled"]
+
+
+def _get_credentials() -> Credentials:
+    """Build service account credentials from the env-var JSON string."""
+    json_content = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "")
+    if not json_content:
+        raise RuntimeError("GOOGLE_SERVICE_ACCOUNT_JSON environment variable is not set.")
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as tmp:
+        tmp.write(json_content)
+        tmp_path = tmp.name
+    return Credentials.from_service_account_file(tmp_path, scopes=SCOPES)
+
+
+class GoogleSheetsClient:
+    """Async-friendly wrapper around gspread for the finance spreadsheet."""
+
+    def __init__(self) -> None:
+        self._spreadsheet_id = os.environ.get("GOOGLE_SHEETS_SPREADSHEET_ID", "")
+        if not self._spreadsheet_id:
+            raise RuntimeError("GOOGLE_SHEETS_SPREADSHEET_ID environment variable is not set.")
+        self._gc: gspread.Client | None = None
+        self._spreadsheet: Spreadsheet | None = None
+
+    # ------------------------------------------------------------------
+    # Connection helpers
+    # ------------------------------------------------------------------
+
+    def _ensure_connected(self) -> Spreadsheet:
+        if self._spreadsheet is None:
+            creds = _get_credentials()
+            self._gc = gspread.authorize(creds)
+            self._spreadsheet = self._gc.open_by_key(self._spreadsheet_id)
+        return self._spreadsheet
+
+    def _txn_sheet(self) -> Worksheet:
+        return self._ensure_connected().worksheet(TRANSACTIONS_SHEET)
+
+    async def _run(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run a synchronous gspread call in the default thread-pool executor."""
+        loop = asyncio.get_event_loop()
+        return await loop.run_in_executor(None, partial(fn, *args, **kwargs))
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _row_to_dict(self, row: list[str]) -> dict:
+        """Convert a spreadsheet row (list of strings) to a transaction dict."""
+        if len(row) < 7:
+            row = row + [""] * (7 - len(row))
+        return {
+            "id": row[COL_ID],
+            "date": row[COL_DATE],
+            "amount": float(row[COL_AMOUNT]) if row[COL_AMOUNT] else 0.0,
+            "description": row[COL_DESCRIPTION],
+            "category": row[COL_CATEGORY],
+            "source": row[COL_SOURCE],
+            "reconciled": str(row[COL_RECONCILED]).upper() in ("TRUE", "1", "YES"),
+        }
+
+    def _dict_to_row(self, tx: dict) -> list[str]:
+        return [
+            tx.get("id", ""),
+            tx.get("date", ""),
+            str(tx.get("amount", 0.0)),
+            tx.get("description", ""),
+            tx.get("category", "Other"),
+            tx.get("source", "manual"),
+            "TRUE" if tx.get("reconciled", False) else "FALSE",
+        ]
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    async def create_transaction(
+        self,
+        *,
+        tx_date: str,
+        amount: float,
+        description: str,
+        category: str = "Other",
+        source: str = "manual",
+        reconciled: bool = False,
+    ) -> dict:
+        """Append a new transaction row and return the created record."""
+        tx_id = str(uuid.uuid4())
+        row_data = {
+            "id": tx_id,
+            "date": tx_date,
+            "amount": amount,
+            "description": description,
+            "category": category,
+            "source": source,
+            "reconciled": reconciled,
+        }
+        sheet = await self._run(self._txn_sheet)
+        await self._run(sheet.append_row, self._dict_to_row(row_data), value_input_option="USER_ENTERED")
+        return row_data
+
+    async def get_transactions(
+        self,
+        *,
+        start: str | None = None,
+        end: str | None = None,
+    ) -> list[dict]:
+        """Return all transactions, optionally filtered by date range."""
+        sheet = await self._run(self._txn_sheet)
+        all_rows: list[list[str]] = await self._run(sheet.get_all_values)
+        if not all_rows or all_rows[0] == HEADER:
+            all_rows = all_rows[1:]  # skip header
+
+        transactions = [self._row_to_dict(r) for r in all_rows if r and r[COL_ID]]
+
+        if start:
+            transactions = [t for t in transactions if t["date"] >= start]
+        if end:
+            transactions = [t for t in transactions if t["date"] <= end]
+
+        return transactions
+
+    async def search_transactions(
+        self,
+        *,
+        description: str | None = None,
+        amount: float | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        source: str | None = None,
+        reconciled: bool | None = None,
+    ) -> list[dict]:
+        """Search transactions with optional filters (all are AND-combined)."""
+        results = await self.get_transactions(start=date_from, end=date_to)
+
+        if amount is not None:
+            results = [t for t in results if abs(t["amount"] - amount) < 0.005]
+
+        if description:
+            lower = description.lower()
+            results = [t for t in results if lower in t["description"].lower()]
+
+        if source is not None:
+            results = [t for t in results if t["source"] == source]
+
+        if reconciled is not None:
+            results = [t for t in results if t["reconciled"] == reconciled]
+
+        return results
+
+    async def update_transaction(
+        self,
+        tx_id: str,
+        *,
+        amount: float | None = None,
+        description: str | None = None,
+        category: str | None = None,
+        tx_date: str | None = None,
+        source: str | None = None,
+        reconciled: bool | None = None,
+    ) -> dict | None:
+        """Update fields on a transaction identified by its UUID.
+
+        Returns the updated record, or None if not found.
+        """
+        sheet = await self._run(self._txn_sheet)
+        all_rows: list[list[str]] = await self._run(sheet.get_all_values)
+
+        # Row index in the sheet (1-based, skip header at row 1)
+        for i, row in enumerate(all_rows):
+            if not row or row[COL_ID] != tx_id:
+                continue
+            tx = self._row_to_dict(row)
+            if amount is not None:
+                tx["amount"] = amount
+            if description is not None:
+                tx["description"] = description
+            if category is not None:
+                tx["category"] = category
+            if tx_date is not None:
+                tx["date"] = tx_date
+            if source is not None:
+                tx["source"] = source
+            if reconciled is not None:
+                tx["reconciled"] = reconciled
+
+            sheet_row = i + 1  # gspread rows are 1-indexed
+            await self._run(
+                sheet.update,
+                f"A{sheet_row}:G{sheet_row}",
+                [self._dict_to_row(tx)],
+                value_input_option="USER_ENTERED",
+            )
+            return tx
+
+        return None
+
+    async def delete_transaction(self, tx_id: str) -> bool:
+        """Delete a transaction row by its UUID. Returns True if deleted, False if not found."""
+        sheet = await self._run(self._txn_sheet)
+        all_rows: list[list[str]] = await self._run(sheet.get_all_values)
+
+        for i, row in enumerate(all_rows):
+            if row and row[COL_ID] == tx_id:
+                sheet_row = i + 1
+                await self._run(sheet.delete_rows, sheet_row)
+                return True
+
+        return False
+
+    async def get_accounts(self) -> list[dict]:
+        """Return a synthetic account list derived from unique source values in transactions.
+
+        The Sheets model has no separate Accounts sheet, so we report
+        the distinct source labels as stand-ins for accounts.
+        """
+        transactions = await self.get_transactions()
+        sources = sorted({t["source"] for t in transactions if t["source"]})
+        return [{"id": s, "name": s, "type": "source_label"} for s in sources]
+
+    async def get_monthly_summary(self) -> list[dict]:
+        """Return rows from the Monthly Summary sheet as a list of dicts."""
+        spreadsheet = await self._run(self._ensure_connected)
+        try:
+            sheet = await self._run(spreadsheet.worksheet, SUMMARY_SHEET)
+        except gspread.exceptions.WorksheetNotFound:
+            return []
+        all_rows: list[list[str]] = await self._run(sheet.get_all_values)
+        if not all_rows:
+            return []
+        headers = all_rows[0]
+        return [dict(zip(headers, row)) for row in all_rows[1:] if any(row)]

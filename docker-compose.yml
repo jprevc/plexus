@@ -190,6 +190,7 @@ services:
       TUTOR_AGENT_MCP_URL: http://tutor-agent:8005/mcp/
       DOCUMENTS_AGENT_MCP_URL: http://documents-agent:8007/mcp/
       FINANCE_AGENT_MCP_URL: http://finance-agent:8008/mcp/
+      FINANCE_SHEETS_AGENT_MCP_URL: http://finance-sheets-agent:8009/mcp/
     ports:
       - "8006:8006"
     depends_on:
@@ -208,6 +209,8 @@ services:
       documents-agent:
         condition: service_started
       finance-agent:
+        condition: service_started
+      finance-sheets-agent:
         condition: service_started
 
   documents-agent:
@@ -298,6 +301,26 @@ services:
       mem0:
         condition: service_healthy
       firefly:
+        condition: service_healthy
+
+  finance-sheets-agent:
+    build:
+      context: .
+      dockerfile: agents/finance_sheets/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
+      MEM0_API_URL: http://mem0:8000
+      REDIS_URL: redis://redis:6379
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${GOOGLE_SERVICE_ACCOUNT_JSON}
+      GOOGLE_SHEETS_SPREADSHEET_ID: ${GOOGLE_SHEETS_SPREADSHEET_ID}
+    ports:
+      - "8009:8009"
+    depends_on:
+      redis:
+        condition: service_healthy
+      mem0:
         condition: service_healthy
 
 
