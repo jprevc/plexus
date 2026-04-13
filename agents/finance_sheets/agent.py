@@ -15,6 +15,7 @@ from pathlib import Path
 import pdfplumber
 from fastapi import FastAPI, Form, UploadFile
 from openai import AsyncOpenAI
+from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
@@ -35,6 +36,30 @@ CATEGORIES = [
     "Income",
     "Other",
 ]
+
+
+class _ReceiptItem(BaseModel):
+    name: str
+    price: float
+    category: str
+
+
+class _ReceiptData(BaseModel):
+    merchant: str
+    date: str
+    total: float
+    items: list[_ReceiptItem]
+
+
+class _StatementTransaction(BaseModel):
+    date: str
+    amount: float
+    description: str
+    category: str
+
+
+class _StatementData(BaseModel):
+    transactions: list[_StatementTransaction]
 
 
 def _make_sheets_client() -> GoogleSheetsClient:
@@ -336,6 +361,47 @@ class FinanceSheetsAgent(BaseAgent):
             return response.choices[0].message.content or ""
 
     # ------------------------------------------------------------------
+    # MCP tools (callable by orchestrator via MCP)
+    # ------------------------------------------------------------------
+
+    def _register_mcp_tools(self) -> None:
+        super()._register_mcp_tools()
+        agent_self = self
+
+        @self.mcp.tool(
+            name="ingest_receipt_text",
+            description=(
+                "Parse pre-transcribed receipt text and store category-grouped expense rows in Google Sheets. "
+                "Use this when you already have the text content of a receipt — do NOT call create_expense per item."
+            ),
+        )
+        async def mcp_ingest_receipt_text(text: str, caption: str = "") -> dict:
+            try:
+                return await _ingest_receipt_from_text(
+                    text=text, caption=caption, model=agent_self.config.agent.model
+                )
+            except Exception as exc:
+                logger.exception("Receipt text ingestion failed: %s", exc)
+                return {"error": str(exc)}
+
+        @self.mcp.tool(
+            name="ingest_statement_text",
+            description=(
+                "Parse pre-transcribed bank statement text, deduplicate against existing receipts, "
+                "and store/reconcile transactions in Google Sheets. "
+                "Use this when you already have the text content of a bank statement."
+            ),
+        )
+        async def mcp_ingest_statement_text(text: str, account_name: str = "") -> dict:
+            try:
+                return await _ingest_statement_from_text(
+                    text=text, account_name=account_name, model=agent_self.config.agent.model
+                )
+            except Exception as exc:
+                logger.exception("Statement text ingestion failed: %s", exc)
+                return {"error": str(exc)}
+
+    # ------------------------------------------------------------------
     # FastAPI routes
     # ------------------------------------------------------------------
 
@@ -556,6 +622,188 @@ async def _extract_transactions_vision(
     content = response.choices[0].message.content or "{}"
     data = json.loads(content)
     return data.get("transactions", [])
+
+
+async def _ingest_receipt_from_text(
+    *,
+    text: str,
+    caption: str,
+    model: str,
+) -> dict:
+    """Parse pre-transcribed receipt text and store category-grouped rows in Google Sheets."""
+    categories_str = ", ".join(CATEGORIES)
+    caption_hint = f"\n\nAdditional context: {caption}" if caption else ""
+    parser = Agent(
+        model=model,
+        output_type=_ReceiptData,
+        system_prompt=(
+            "Extract receipt details from the text. "
+            f"Valid categories: {categories_str}. "
+            "Assign category per item based on what it IS, not the store name. "
+            "A book is Entertainment. Bread is Food. "
+            "If the text does not look like a receipt, return an empty items list and total 0. "
+            f"Use today's date ({date.today().isoformat()}) if the date is not visible."
+        ),
+    )
+    result = await parser.run((text + caption_hint)[:8000])
+    data: _ReceiptData = result.output
+
+    merchant: str = data.merchant
+    total: float = data.total
+    tx_date: str = data.date
+    items = data.items
+
+    receipt_id = str(uuid.uuid4())
+    sheets = _make_sheets_client()
+    rows_written = 0
+
+    if items:
+        by_category: dict[str, dict] = defaultdict(lambda: {"total": 0.0, "labels": []})
+        for item in items:
+            if item.price > 0:
+                by_category[item.category]["total"] += item.price
+                by_category[item.category]["labels"].append(f"{item.name} €{item.price:.2f}")
+
+        for category, group in by_category.items():
+            items_str = "; ".join(group["labels"])
+            await sheets.create_transaction(
+                tx_date=tx_date,
+                amount=-abs(group["total"]),
+                description=merchant,
+                category=category,
+                source="receipt",
+                reconciled=False,
+                receipt_id=receipt_id,
+                items=items_str,
+            )
+            rows_written += 1
+    else:
+        await sheets.create_transaction(
+            tx_date=tx_date,
+            amount=-abs(total),
+            description=merchant,
+            category="Other",
+            source="receipt",
+            reconciled=False,
+            receipt_id=receipt_id,
+        )
+        rows_written = 1
+
+    return {
+        "merchant": merchant,
+        "total": total,
+        "date": tx_date,
+        "receipt_id": receipt_id,
+        "item_count": len(items),
+        "rows_written": rows_written,
+        "message": (
+            f"Receipt from {merchant} ({total:.2f}) stored as {rows_written} category row(s) "
+            f"awaiting bank statement reconciliation."
+        ),
+    }
+
+
+async def _ingest_statement_from_text(
+    *,
+    text: str,
+    account_name: str,
+    model: str,
+) -> dict:
+    """Parse pre-transcribed bank statement text, deduplicate, and store in Google Sheets."""
+    categories_str = ", ".join(CATEGORIES)
+    parser = Agent(
+        model=model,
+        output_type=_StatementData,
+        system_prompt=(
+            "You are a bank statement parser. Extract all transactions from the text. "
+            f"Valid categories: {categories_str}. "
+            "Amount should be negative for expenses and positive for income."
+        ),
+    )
+    result = await parser.run(text[:8000])
+    transactions = result.output.transactions
+
+    sheets = _make_sheets_client()
+    imported = 0
+    matched = 0
+    warnings: list[str] = []
+
+    for tx in transactions:
+        tx_date = tx.date
+        amount = tx.amount
+        description = tx.description
+        category = tx.category
+
+        d = date.fromisoformat(tx_date)
+        date_from = (d - timedelta(days=3)).isoformat()
+        date_to = (d + timedelta(days=3)).isoformat()
+
+        existing = await sheets.search_transactions(
+            amount=amount,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        existing = [t for t in existing if not t.get("receipt_id")]
+
+        if len(existing) == 1:
+            await sheets.update_transaction(
+                existing[0]["id"],
+                reconciled=True,
+                description=f"{description} [bank]",
+                source="bank_statement",
+            )
+            matched += 1
+            continue
+        elif len(existing) > 1:
+            warnings.append(
+                f"Multiple matches for '{description}' ({amount}) on {tx_date} — manual review needed."
+            )
+            continue
+
+        matched_receipt_ids = await sheets.search_receipt_groups(
+            amount=amount,
+            date_from=date_from,
+            date_to=date_to,
+        )
+
+        if len(matched_receipt_ids) == 1:
+            group_rows = await sheets.get_transactions_by_receipt_id(matched_receipt_ids[0])
+            for item_row in group_rows:
+                await sheets.update_transaction(item_row["id"], reconciled=True, source="bank_statement")
+            matched += 1
+            continue
+        elif len(matched_receipt_ids) > 1:
+            warnings.append(
+                f"Multiple receipt groups match '{description}' ({amount}) on {tx_date} — manual review needed."
+            )
+            continue
+
+        await sheets.create_transaction(
+            tx_date=tx_date,
+            amount=amount,
+            description=description,
+            category=category,
+            source=account_name or "bank_statement",
+            reconciled=True,
+        )
+        imported += 1
+
+    old_cutoff = (date.today() - timedelta(days=5)).isoformat()
+    old_unmatched = await sheets.search_transactions(source="receipt", reconciled=False, date_to=old_cutoff)
+
+    return {
+        "imported": imported,
+        "matched": matched,
+        "total": len(transactions),
+        "warnings": warnings,
+        "unmatched_receipts": len(old_unmatched),
+        "message": (
+            f"Processed {len(transactions)} transaction(s): "
+            f"{imported} new, {matched} matched to existing receipts."
+            + (f" {len(old_unmatched)} receipt(s) older than 5 days remain unmatched." if old_unmatched else "")
+            + (f" Warnings: {'; '.join(warnings)}" if warnings else "")
+        ),
+    }
 
 
 async def _ingest_bank_statement(

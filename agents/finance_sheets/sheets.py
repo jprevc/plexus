@@ -44,10 +44,15 @@ HEADER = ["id", "date", "amount", "description", "category", "source", "reconcil
 
 
 def _get_credentials() -> Credentials:
-    """Build service account credentials from the env-var JSON string."""
+    """Build service account credentials from a file path or env-var JSON string."""
+    file_path = os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", "")
+    if file_path:
+        return Credentials.from_service_account_file(file_path, scopes=SCOPES)
     json_content = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "")
     if not json_content:
-        raise RuntimeError("GOOGLE_SERVICE_ACCOUNT_JSON environment variable is not set.")
+        raise RuntimeError(
+            "Either GOOGLE_SERVICE_ACCOUNT_FILE or GOOGLE_SERVICE_ACCOUNT_JSON must be set."
+        )
     with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as tmp:
         tmp.write(json_content)
         tmp_path = tmp.name

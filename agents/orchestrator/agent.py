@@ -48,7 +48,7 @@ class OrchestratorAgent(BaseAgent):
             tool_prefix="documents",
         )
         finance_mcp = MCPServerStreamableHTTP(
-            os.environ.get("FINANCE_AGENT_MCP_URL", "http://finance-sheets-agent:8009/mcp/"),
+            os.environ.get("FINANCE_SHEETS_AGENT_MCP_URL", "http://finance-sheets-agent:8009/mcp/"),
             tool_prefix="finance",
         )
         return Agent(
@@ -71,9 +71,9 @@ class OrchestratorAgent(BaseAgent):
             "You may call multiple tools in a single turn if the request spans several domains. "
             "If a request is ambiguous, make a reasonable assumption and proceed.\n\n"
             "When given transcribed content from a file the user uploaded:\n"
-            "- Receipt or invoice → call finance_create_expense for each spending category found "
-            "(group items by category, one call per category with the summed amount).\n"
-            "- Bank statement → call finance_create_expense for each transaction listed.\n"
+            "- Receipt or invoice → call finance_ingest_receipt_text with the full transcribed text. "
+            "Do NOT call finance_create_expense per item — the finance agent handles all parsing and grouping.\n"
+            "- Bank statement → call finance_ingest_statement_text with the full transcribed text.\n"
             "- Document (letter, contract, report, etc.) → call documents_store_document to archive it.\n"
             "- Unclear → describe what you see and ask the user what to do with it."
         )
