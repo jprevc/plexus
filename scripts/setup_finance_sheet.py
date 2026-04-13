@@ -36,11 +36,8 @@ from gspread_formatting import (
     NumberFormat,
     TextFormat,
     batch_updater,
-    format_cell_range,
     get_conditional_format_rules,
-    set_column_widths,
     set_data_validation_for_cell_ranges,
-    set_frozen,
 )
 
 # ---------------------------------------------------------------------------
@@ -57,8 +54,10 @@ TRANSACTION_HEADERS = [
     "category",
     "source",
     "reconciled",
+    "receipt_id",
+    "items",
 ]
-# Column letters:  A=id  B=date  C=amount  D=description  E=category  F=source  G=reconciled
+# Column letters:  A=id  B=date  C=amount  D=description  E=category  F=source  G=reconciled  H=receipt_id  I=items
 
 CATEGORIES = [
     "Food",
@@ -83,6 +82,8 @@ COLUMN_WIDTHS = [
     ("E", 130),  # category
     ("F", 140),  # source
     ("G", 110),  # reconciled
+    ("H", 260),  # receipt_id
+    ("I", 400),  # items
 ]
 
 # Data rows start at row 2; provision validation down to this row
@@ -135,12 +136,12 @@ def _setup_transactions(spreadsheet: gspread.Spreadsheet) -> gspread.Worksheet:
     ws.update_title("Transactions")
 
     # Write header row
-    ws.update("A1:G1", [TRANSACTION_HEADERS])
+    ws.update(range_name="A1:I1", values=[TRANSACTION_HEADERS])
 
     with batch_updater(spreadsheet) as batch:
         # Bold header row
         batch.format_cell_range(
-            ws, "A1:G1", CellFormat(textFormat=TextFormat(bold=True))
+            ws, "A1:I1", CellFormat(textFormat=TextFormat(bold=True))
         )
         # Freeze header row
         batch.set_frozen(ws, rows=1)
@@ -178,20 +179,23 @@ def _setup_transactions(spreadsheet: gspread.Spreadsheet) -> gspread.Worksheet:
 
     # Conditional formatting: amber for unreconciled receipts -------------
     # Rule: source (F) = "receipt"  AND  reconciled (G) = FALSE
-    amber_rule = ConditionalFormatRule(
-        ranges=[GridRange.from_a1_range(f"A2:G{DATA_LAST_ROW}", ws)],
-        booleanRule=BooleanRule(
-            condition=BooleanCondition(
-                "CUSTOM_FORMULA",
-                ['=AND($F2="receipt",$G2=FALSE)'],
+    try:
+        amber_rule = ConditionalFormatRule(
+            ranges=[GridRange.from_a1_range(f"A2:I{DATA_LAST_ROW}", ws)],
+            booleanRule=BooleanRule(
+                condition=BooleanCondition(
+                    "CUSTOM_FORMULA",
+                    ['=($F2="receipt")*($G2=FALSE)'],
+                ),
+                format=CellFormat(backgroundColor=AMBER),
             ),
-            format=CellFormat(backgroundColor=AMBER),
-        ),
-    )
-    rules = get_conditional_format_rules(ws)
-    rules.clear()
-    rules.append(amber_rule)
-    rules.save()
+        )
+        rules = get_conditional_format_rules(ws)
+        rules.clear()
+        rules.append(amber_rule)
+        rules.save()
+    except Exception as e:
+        print(f"  ⚠ Conditional formatting skipped ({e}). Add it manually in Sheets if needed.")
 
     print("  ✓ Transactions sheet configured")
     return ws
@@ -263,7 +267,7 @@ def _setup_monthly_summary(spreadsheet: gspread.Spreadsheet) -> gspread.Workshee
         row.append(_sumifs_formula(month_cell, category=None, amount_op=">0"))  # Total Income
         rows.append(row)
 
-    ws.update("A1", rows, value_input_option="USER_ENTERED")
+    ws.update(range_name="A1", values=rows, value_input_option="USER_ENTERED")
 
     data_rows = f"2:{1 + num_months}"
 
@@ -317,8 +321,25 @@ def main() -> None:
     print("Authenticating with Google Sheets API…")
     gc = _load_credentials()
 
-    print(f"Creating spreadsheet '{SPREADSHEET_TITLE}'…")
-    spreadsheet = gc.create(SPREADSHEET_TITLE)
+    existing_id = os.environ.get("GOOGLE_SHEETS_SPREADSHEET_ID")
+    if existing_id:
+        print(f"Opening existing spreadsheet '{existing_id}'…")
+        spreadsheet = gc.open_by_key(existing_id)
+    else:
+        folder_id = os.environ.get("GOOGLE_DRIVE_FOLDER_ID")
+        print(f"Creating spreadsheet '{SPREADSHEET_TITLE}'…")
+        spreadsheet = gc.create(SPREADSHEET_TITLE, folder_id=folder_id)
+
+    # Force locale to en_US so comma-separated SUMIFS formulas parse correctly
+    # regardless of the spreadsheet's regional settings.
+    spreadsheet.batch_update({
+        "requests": [{
+            "updateSpreadsheetProperties": {
+                "properties": {"locale": "en_US"},
+                "fields": "locale",
+            }
+        }]
+    })
 
     print("Configuring sheets…")
     _setup_transactions(spreadsheet)
@@ -334,7 +355,7 @@ def main() -> None:
     print("=" * 60)
     print()
     print("Next steps:")
-    print("  1. Share the spreadsheet with your service-account email.")
+    print("  1. Share the spreadsheet with your service-account email (if not done).")
     print("  2. Add to your .env:")
     print(f"       GOOGLE_SHEETS_SPREADSHEET_ID={spreadsheet_id}")
 

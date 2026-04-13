@@ -6,6 +6,7 @@ import base64
 import json
 import logging
 import os
+import uuid
 from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
@@ -561,11 +562,14 @@ async def _ingest_bank_statement(
         date_from = (d - timedelta(days=3)).isoformat()
         date_to = (d + timedelta(days=3)).isoformat()
 
+        # Phase 1: look for a single non-receipt-group row matching by amount
         existing = await sheets.search_transactions(
             amount=amount,
             date_from=date_from,
             date_to=date_to,
         )
+        # Exclude receipt-group rows — their individual amounts won't match the bank total
+        existing = [t for t in existing if not t.get("receipt_id")]
 
         if len(existing) == 1:
             await sheets.update_transaction(
@@ -575,20 +579,46 @@ async def _ingest_bank_statement(
                 source="bank_statement",
             )
             matched += 1
+            continue
         elif len(existing) > 1:
             warnings.append(
                 f"Multiple matches for '{description}' ({amount}) on {tx_date} — manual review needed."
             )
-        else:
-            await sheets.create_transaction(
-                tx_date=tx_date,
-                amount=amount,
-                description=description,
-                category=category,
-                source="bank_statement",
-                reconciled=True,
+            continue
+
+        # Phase 2: look for a receipt group whose category rows sum to the bank amount
+        matched_receipt_ids = await sheets.search_receipt_groups(
+            amount=amount,
+            date_from=date_from,
+            date_to=date_to,
+        )
+
+        if len(matched_receipt_ids) == 1:
+            group_rows = await sheets.get_transactions_by_receipt_id(matched_receipt_ids[0])
+            for item_row in group_rows:
+                await sheets.update_transaction(
+                    item_row["id"],
+                    reconciled=True,
+                    source="bank_statement",
+                )
+            matched += 1
+            continue
+        elif len(matched_receipt_ids) > 1:
+            warnings.append(
+                f"Multiple receipt groups match '{description}' ({amount}) on {tx_date} — manual review needed."
             )
-            imported += 1
+            continue
+
+        # Phase 3: no match found — create a new row from the bank statement
+        await sheets.create_transaction(
+            tx_date=tx_date,
+            amount=amount,
+            description=description,
+            category=category,
+            source="bank_statement",
+            reconciled=True,
+        )
+        imported += 1
 
     # Surface unmatched receipts older than 5 days
     old_cutoff = (date.today() - timedelta(days=5)).isoformat()
@@ -620,7 +650,13 @@ async def _ingest_receipt(
     openai_client: AsyncOpenAI,
     caption: str = "",
 ) -> dict:
-    """Extract transaction details from a receipt image and store unreconciled in Google Sheets."""
+    """Extract per-item details from a receipt image and store category-grouped rows in Google Sheets.
+
+    Each receipt generates:
+    - One Transaction row per category found on the receipt (amount = sum of items in that category)
+    - All rows share a receipt_id UUID for bank reconciliation
+    - Each row's 'items' column lists the individual items in that category
+    """
     b64 = base64.b64encode(image_bytes).decode()
     caption_hint = f"\n\nAdditional context from the user: {caption}" if caption else ""
     response = await openai_client.chat.completions.create(
@@ -630,12 +666,19 @@ async def _ingest_receipt(
             {
                 "role": "system",
                 "content": (
-                    "Extract receipt details from the image. Return JSON with keys: "
-                    "merchant (string), total (float, the total amount paid), "
-                    "date (ISO YYYY-MM-DD or today if not visible), "
-                    "items (list of {name, price} objects), "
-                    "category (one of: Food, Transport, Housing, Entertainment, Health, Shopping, Subscriptions, Other)."
-                    f"{caption_hint}"
+                    "Extract receipt details from the image. Return JSON with exactly these keys:\n"
+                    "  merchant  (string — store name)\n"
+                    "  date      (ISO YYYY-MM-DD, or today if not visible)\n"
+                    "  total     (float — the grand total actually paid)\n"
+                    "  items     (list of objects, one per line item, each with:\n"
+                    "               name       (string — product name)\n"
+                    "               price      (float — line-item price, positive)\n"
+                    "               category   (one of: Food, Transport, Housing, Entertainment,\n"
+                    "                           Health, Shopping, Subscriptions, Other)\n"
+                    "            )\n"
+                    "Assign category per item based on what it IS, not the store name.\n"
+                    "A book at a supermarket is Entertainment. Bread is Food.\n"
+                    f"If you cannot read the receipt clearly, return items: [] and total: 0.{caption_hint}"
                 ),
             },
             {
@@ -652,29 +695,61 @@ async def _ingest_receipt(
     content = response.choices[0].message.content or "{}"
     data = json.loads(content)
 
-    merchant = data.get("merchant", "Unknown merchant")
-    total = float(data.get("total", 0))
-    tx_date = data.get("date", date.today().isoformat())
-    category = data.get("category", "Other")
-    items = data.get("items", [])
-    notes = ", ".join(f"{i.get('name')} ({i.get('price')})" for i in items[:10])
-    full_description = f"{merchant} — {notes}" if notes else merchant
+    merchant: str = data.get("merchant", "Unknown merchant")
+    total: float = float(data.get("total", 0))
+    tx_date: str = data.get("date", date.today().isoformat())
+    items: list[dict] = data.get("items", [])
 
+    receipt_id = str(uuid.uuid4())
     sheets = _make_sheets_client()
-    await sheets.create_transaction(
-        tx_date=tx_date,
-        amount=-abs(total),
-        description=full_description,
-        category=category,
-        source="receipt",
-        reconciled=False,
-    )
+    rows_written = 0
+
+    if items:
+        # Group items by category, summing prices and collecting item labels
+        by_category: dict[str, dict] = defaultdict(lambda: {"total": 0.0, "labels": []})
+        for item in items:
+            cat = item.get("category", "Other")
+            price = float(item.get("price", 0.0))
+            name = item.get("name", "Unknown item")
+            if price > 0:
+                by_category[cat]["total"] += price
+                by_category[cat]["labels"].append(f"{name} €{price:.2f}")
+
+        for category, group in by_category.items():
+            items_str = "; ".join(group["labels"])
+            await sheets.create_transaction(
+                tx_date=tx_date,
+                amount=-abs(group["total"]),
+                description=merchant,
+                category=category,
+                source="receipt",
+                reconciled=False,
+                receipt_id=receipt_id,
+                items=items_str,
+            )
+            rows_written += 1
+    else:
+        # OCR failed or no items found — fall back to a single row for the total
+        await sheets.create_transaction(
+            tx_date=tx_date,
+            amount=-abs(total),
+            description=merchant,
+            category="Other",
+            source="receipt",
+            reconciled=False,
+            receipt_id=receipt_id,
+        )
+        rows_written = 1
 
     return {
         "merchant": merchant,
         "total": total,
         "date": tx_date,
-        "category": category,
+        "receipt_id": receipt_id,
         "item_count": len(items),
-        "message": f"Receipt from {merchant} ({total:.2f}) stored and awaiting bank statement reconciliation.",
+        "rows_written": rows_written,
+        "message": (
+            f"Receipt from {merchant} ({total:.2f}) stored as {rows_written} category row(s) "
+            f"awaiting bank statement reconciliation."
+        ),
     }

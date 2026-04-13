@@ -5,6 +5,7 @@ All mutations are on the 'Transactions' sheet; reads also hit 'Monthly Summary'.
 
 Sheet columns (1-indexed):
   A=id  B=date  C=amount  D=description  E=category  F=source  G=reconciled
+  H=receipt_id  I=items
 """
 
 from __future__ import annotations
@@ -37,7 +38,9 @@ COL_DESCRIPTION = 3
 COL_CATEGORY = 4
 COL_SOURCE = 5
 COL_RECONCILED = 6
-HEADER = ["id", "date", "amount", "description", "category", "source", "reconciled"]
+COL_RECEIPT_ID = 7
+COL_ITEMS = 8
+HEADER = ["id", "date", "amount", "description", "category", "source", "reconciled", "receipt_id", "items"]
 
 
 def _get_credentials() -> Credentials:
@@ -86,8 +89,8 @@ class GoogleSheetsClient:
 
     def _row_to_dict(self, row: list[str]) -> dict:
         """Convert a spreadsheet row (list of strings) to a transaction dict."""
-        if len(row) < 7:
-            row = row + [""] * (7 - len(row))
+        if len(row) < 9:
+            row = row + [""] * (9 - len(row))
         return {
             "id": row[COL_ID],
             "date": row[COL_DATE],
@@ -96,6 +99,8 @@ class GoogleSheetsClient:
             "category": row[COL_CATEGORY],
             "source": row[COL_SOURCE],
             "reconciled": str(row[COL_RECONCILED]).upper() in ("TRUE", "1", "YES"),
+            "receipt_id": row[COL_RECEIPT_ID],
+            "items": row[COL_ITEMS],
         }
 
     def _dict_to_row(self, tx: dict) -> list[str]:
@@ -107,6 +112,8 @@ class GoogleSheetsClient:
             tx.get("category", "Other"),
             tx.get("source", "manual"),
             "TRUE" if tx.get("reconciled", False) else "FALSE",
+            tx.get("receipt_id", ""),
+            tx.get("items", ""),
         ]
 
     # ------------------------------------------------------------------
@@ -122,6 +129,8 @@ class GoogleSheetsClient:
         category: str = "Other",
         source: str = "manual",
         reconciled: bool = False,
+        receipt_id: str = "",
+        items: str = "",
     ) -> dict:
         """Append a new transaction row and return the created record."""
         tx_id = str(uuid.uuid4())
@@ -133,6 +142,8 @@ class GoogleSheetsClient:
             "category": category,
             "source": source,
             "reconciled": reconciled,
+            "receipt_id": receipt_id,
+            "items": items,
         }
         sheet = await self._run(self._txn_sheet)
         await self._run(sheet.append_row, self._dict_to_row(row_data), value_input_option="USER_ENTERED")
@@ -226,7 +237,7 @@ class GoogleSheetsClient:
             sheet_row = i + 1  # gspread rows are 1-indexed
             await self._run(
                 sheet.update,
-                f"A{sheet_row}:G{sheet_row}",
+                f"A{sheet_row}:I{sheet_row}",
                 [self._dict_to_row(tx)],
                 value_input_option="USER_ENTERED",
             )
@@ -246,6 +257,33 @@ class GoogleSheetsClient:
                 return True
 
         return False
+
+    async def get_transactions_by_receipt_id(self, receipt_id: str) -> list[dict]:
+        """Return all Transaction rows that share the given receipt_id."""
+        all_tx = await self.get_transactions()
+        return [t for t in all_tx if t.get("receipt_id") == receipt_id]
+
+    async def search_receipt_groups(
+        self,
+        *,
+        amount: float,
+        date_from: str,
+        date_to: str,
+    ) -> list[str]:
+        """Return receipt_ids whose Transaction row sum is within 0.01 of amount in the date window.
+
+        Used by bank statement reconciliation to match a bank entry (showing the receipt
+        total) against a group of per-category Transaction rows that share a receipt_id.
+        Tolerance is 0.01 (not 0.005) to absorb floating-point accumulation across items.
+        """
+        transactions = await self.get_transactions(start=date_from, end=date_to)
+        groups: dict[str, float] = {}
+        for t in transactions:
+            rid = t.get("receipt_id", "")
+            if not rid:
+                continue
+            groups[rid] = groups.get(rid, 0.0) + t["amount"]
+        return [rid for rid, total in groups.items() if abs(total - amount) < 0.01]
 
     async def get_accounts(self) -> list[dict]:
         """Return a synthetic account list derived from unique source values in transactions.

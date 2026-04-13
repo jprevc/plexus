@@ -12,3 +12,4 @@ infra/neo4j/data/
 .idea
 /infra/neo4j/logs/*.log
 
+/agents/finance_sheets/*.json

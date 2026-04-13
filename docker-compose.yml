@@ -208,8 +208,8 @@ services:
         condition: service_started
       documents-agent:
         condition: service_started
-      finance-agent:
-        condition: service_started
+#      finance-agent:
+#        condition: service_started
       finance-sheets-agent:
         condition: service_started
 
@@ -240,68 +240,68 @@ services:
   # ---------------------------------------------------------------------------
   # Firefly III — self-hosted personal finance tracker
   # ---------------------------------------------------------------------------
-  firefly-db:
-    image: postgres:16
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: firefly
-      POSTGRES_PASSWORD: ${FIREFLY_DB_PASSWORD:-firefly_secret}
-      POSTGRES_DB: firefly
-    volumes:
-      - firefly_db:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U firefly"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  firefly:
-    image: fireflyiii/core:latest
-    restart: unless-stopped
-    environment:
-      APP_KEY: ${FIREFLY_APP_KEY:-changeme32characterslongstring!!}
-      DB_CONNECTION: pgsql
-      DB_HOST: firefly-db
-      DB_PORT: 5432
-      DB_DATABASE: firefly
-      DB_USERNAME: firefly
-      DB_PASSWORD: ${FIREFLY_DB_PASSWORD:-firefly_secret}
-      APP_URL: ${FIREFLY_URL:-http://localhost:8080}
-    ports:
-      - "8080:8080"
-    depends_on:
-      firefly-db:
-        condition: service_healthy
-    volumes:
-      - firefly_upload:/var/www/html/storage/upload
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8080/health || exit 1"]
-      interval: 15s
-      timeout: 10s
-      retries: 10
-      start_period: 60s
-
-  finance-agent:
-    build:
-      context: .
-      dockerfile: agents/finance/Dockerfile
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
-      MEM0_API_URL: http://mem0:8000
-      REDIS_URL: redis://redis:6379
-      FIREFLY_URL: http://firefly:8080
-      FIREFLY_TOKEN: ${FIREFLY_TOKEN}
-    ports:
-      - "8008:8008"
-    depends_on:
-      redis:
-        condition: service_healthy
-      mem0:
-        condition: service_healthy
-      firefly:
-        condition: service_healthy
+#  firefly-db:
+#    image: postgres:16
+#    restart: unless-stopped
+#    environment:
+#      POSTGRES_USER: firefly
+#      POSTGRES_PASSWORD: ${FIREFLY_DB_PASSWORD:-firefly_secret}
+#      POSTGRES_DB: firefly
+#    volumes:
+#      - firefly_db:/var/lib/postgresql/data
+#    healthcheck:
+#      test: ["CMD-SHELL", "pg_isready -U firefly"]
+#      interval: 10s
+#      timeout: 5s
+#      retries: 5
+#
+#  firefly:
+#    image: fireflyiii/core:latest
+#    restart: unless-stopped
+#    environment:
+#      APP_KEY: ${FIREFLY_APP_KEY:-changeme32characterslongstring!!}
+#      DB_CONNECTION: pgsql
+#      DB_HOST: firefly-db
+#      DB_PORT: 5432
+#      DB_DATABASE: firefly
+#      DB_USERNAME: firefly
+#      DB_PASSWORD: ${FIREFLY_DB_PASSWORD:-firefly_secret}
+#      APP_URL: ${FIREFLY_URL:-http://localhost:8080}
+#    ports:
+#      - "8080:8080"
+#    depends_on:
+#      firefly-db:
+#        condition: service_healthy
+#    volumes:
+#      - firefly_upload:/var/www/html/storage/upload
+#    healthcheck:
+#      test: ["CMD-SHELL", "curl -sf http://localhost:8080/health || exit 1"]
+#      interval: 15s
+#      timeout: 10s
+#      retries: 10
+#      start_period: 60s
+#
+#  finance-agent:
+#    build:
+#      context: .
+#      dockerfile: agents/finance/Dockerfile
+#    restart: unless-stopped
+#    env_file: .env
+#    environment:
+#      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
+#      MEM0_API_URL: http://mem0:8000
+#      REDIS_URL: redis://redis:6379
+#      FIREFLY_URL: http://firefly:8080
+#      FIREFLY_TOKEN: ${FIREFLY_TOKEN}
+#    ports:
+#      - "8008:8008"
+#    depends_on:
+#      redis:
+#        condition: service_healthy
+#      mem0:
+#        condition: service_healthy
+#      firefly:
+#        condition: service_healthy
 
   finance-sheets-agent:
     build:
