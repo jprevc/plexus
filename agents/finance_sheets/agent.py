@@ -9,7 +9,7 @@ import logging
 import os
 import uuid
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pdfplumber
@@ -29,11 +29,11 @@ CATEGORIES = [
     "Food",
     "Transport",
     "Housing",
-    "Entertainment",
-    "Health",
-    "Shopping",
-    "Subscriptions",
-    "Income",
+    "Cosmetics",
+    "Travel",
+    "Gifts",
+    "Children",
+    "Clothing",
     "Other",
 ]
 
@@ -96,8 +96,9 @@ class FinanceSheetsAgent(BaseAgent):
             "If multiple matches are found, list them and ask the user to confirm which one.\n"
             "- If the user wants to edit, update, or correct an expense → call edit_expense. "
             "Identify the transaction the same way, then apply only the fields the user wants to change.\n"
-            "- If the user asks about spending, budgets, or trends → call query_spending.\n"
-            "- If the user asks for financial advice or savings tips → call get_financial_advice.\n"
+            "- If the user asks about spending, budgets, trends, or wants financial advice → "
+            "call get_transactions to retrieve the raw data (use filters like description_contains, "
+            "category, or a specific period), then analyse it yourself.\n"
             "- If the user asks what accounts exist → call list_accounts.\n\n"
             f"Today's date is {date.today().isoformat()}. "
             "Use this as the default transaction date unless the user specifies otherwise.\n\n"
@@ -112,8 +113,6 @@ class FinanceSheetsAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     def _register_tools(self) -> None:
-        agent_self = self
-
         @self._register_shared_tool
         async def create_expense(
             amount: float,
@@ -128,7 +127,7 @@ class FinanceSheetsAgent(BaseAgent):
 
             :param amount: Positive amount in the user's currency (e.g. 20.0 for "20 euros").
             :param description: Merchant or short description (e.g. "Lidl", "Netflix", "bus ticket").
-            :param category: One of: Food, Transport, Housing, Entertainment, Health, Shopping, Subscriptions, Income, Other.
+            :param category: One of: Food, Transport, Housing, Cosmetics, Travel, Gifts, Children, Clothing, Other.
             :param tx_date: ISO date (YYYY-MM-DD). Defaults to today if empty.
             :param notes: Optional extra context (stored appended to description).
             """
@@ -222,7 +221,7 @@ class FinanceSheetsAgent(BaseAgent):
             :param amount_search: Amount used only for searching (positive value).
             :param new_amount: New amount to set (positive value).
             :param new_description: New description / merchant name.
-            :param new_category: New category (Food, Transport, Housing, Entertainment, Health, Shopping, Subscriptions, Income, Other).
+            :param new_category: New category (Food, Transport, Housing, Cosmetics, Travel, Gifts, Children, Clothing, Other).
             :param new_date: New ISO date (YYYY-MM-DD).
             """
             sheets = _make_sheets_client()
@@ -274,91 +273,46 @@ class FinanceSheetsAgent(BaseAgent):
             return await sheets.get_accounts()
 
         @self._register_shared_tool
-        async def query_spending(
-            period: str,
-            group_by: str = "category",
+        async def get_transactions(
+            period: str = "last_30_days",
+            description_contains: str = "",
+            category: str = "",
+            source: str = "",
+            include_income: bool = False,
         ) -> dict:
-            """Summarise transactions for a given period.
+            """Fetch raw transactions for analysis, including individual receipt items.
 
-            :param period: Natural period string: 'this_month', 'last_month', 'last_7_days',
-                           'last_30_days', or ISO date range 'YYYY-MM-DD:YYYY-MM-DD'.
-            :param group_by: 'category' (default) or 'description'.
+            Returns full transaction rows so you can inspect individual items,
+            group, filter, sum, or give advice as needed.
+
+            :param period: 'this_month', 'last_month', 'last_7_days', 'last_30_days',
+                           or ISO range 'YYYY-MM-DD:YYYY-MM-DD'.
+            :param description_contains: Optional substring filter on the description field (case-insensitive).
+            :param category: Optional exact category filter (e.g. 'Food', 'Shopping').
+            :param source: Optional account/source filter.
+            :param include_income: If True, include positive-amount (income) rows too. Default False.
             """
             start, end = _resolve_period(period)
             sheets = _make_sheets_client()
             txs = await sheets.get_transactions(start=start, end=end)
 
-            totals: dict[str, float] = defaultdict(float)
+            results = []
             for tx in txs:
-                amount = tx["amount"]
-                if amount >= 0:
-                    continue  # skip income
-                key = tx.get("category", "Uncategorised") if group_by == "category" else tx.get("description", "Unknown")
-                totals[key] += abs(amount)
+                if not include_income and tx.get("amount", 0) >= 0:
+                    continue
+                if description_contains and description_contains.lower() not in tx.get("description", "").lower():
+                    continue
+                if category and tx.get("category", "") != category:
+                    continue
+                if source and tx.get("source", "") != source:
+                    continue
+                results.append(tx)
 
-            sorted_totals = sorted(totals.items(), key=lambda x: x[1], reverse=True)
             return {
                 "period": f"{start} to {end}",
-                "group_by": group_by,
-                "totals": [{"name": k, "total": round(v, 2)} for k, v in sorted_totals],
-                "grand_total": round(sum(totals.values()), 2),
+                "count": len(results),
+                "transactions": results,
             }
-
-        @self._register_shared_tool
-        async def get_financial_advice() -> str:
-            """Analyse the last 3 months of spending and return actionable savings advice.
-
-            Computes month-over-month trends per category and identifies areas where
-            spending is growing or unusually high.
-            """
-            if agent_self._openai is None:
-                return "OpenAI client not initialised."
-
-            today = date.today()
-            months: list[tuple[str, str]] = []
-            for offset in range(3, 0, -1):
-                m = today.month - offset
-                y = today.year + m // 12
-                m = m % 12 or 12
-                start = date(y, m, 1).isoformat()
-                end = (
-                    date(y + 1, 1, 1) - timedelta(days=1)
-                    if m == 12
-                    else date(y, m + 1, 1) - timedelta(days=1)
-                )
-                months.append((start, end.isoformat()))
-
-            sheets = _make_sheets_client()
-            monthly: list[dict[str, float]] = []
-            for start, end in months:
-                txs = await sheets.get_transactions(start=start, end=end)
-                totals: dict[str, float] = defaultdict(float)
-                for tx in txs:
-                    if tx["amount"] >= 0:
-                        continue
-                    key = tx.get("category") or "Uncategorised"
-                    totals[key] += abs(tx["amount"])
-                monthly.append(dict(totals))
-
-            summary = json.dumps(
-                [{"month": months[i][0][:7], "spending": m} for i, m in enumerate(monthly)],
-                indent=2,
-            )
-            response = await agent_self._openai.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "You are a personal finance advisor. Analyse the provided 3-month "
-                            "spending breakdown and give 3–5 concise, actionable tips to save money. "
-                            "Highlight categories with high spend or upward trends. Be specific."
-                        ),
-                    },
-                    {"role": "user", "content": f"My spending data:\n{summary}"},
-                ],
-            )
-            return response.choices[0].message.content or ""
 
     # ------------------------------------------------------------------
     # MCP tools (callable by orchestrator via MCP)
@@ -539,6 +493,16 @@ def _to_jpeg(image_bytes: bytes) -> bytes:
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=90)
     return buf.getvalue()
+
+
+def _parse_date(date_str: str) -> date:
+    """Parse a date string in either YYYY-MM-DD or DD.MM.YYYY format."""
+    for fmt in ("%Y-%m-%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(date_str, fmt).date()
+        except ValueError:
+            continue
+    raise ValueError(f"Unrecognised date format: {date_str!r}")
 
 
 def _resolve_period(period: str) -> tuple[str, str]:
@@ -755,7 +719,8 @@ async def _ingest_statement_from_text(
         system_prompt=(
             "You are a bank statement parser. Extract all transactions from the text. "
             f"Valid categories: {categories_str}. "
-            "Amount should be negative for expenses and positive for income."
+            "Amount should be negative for expenses and positive for income. "
+            "Return each date in ISO format YYYY-MM-DD (e.g. 2026-03-01), regardless of the format in the source."
         ),
     )
     result = await parser.run(text[:8000])
@@ -772,7 +737,8 @@ async def _ingest_statement_from_text(
         description = tx.description
         category = tx.category
 
-        d = date.fromisoformat(tx_date)
+        d = _parse_date(tx_date)
+        tx_date = d.isoformat()
         date_from = (d - timedelta(days=3)).isoformat()
         date_to = (d + timedelta(days=3)).isoformat()
 
@@ -864,7 +830,8 @@ async def _ingest_bank_statement(
         description: str = tx.get("description", "Unknown")
         category: str = tx.get("category", "Other")
 
-        d = date.fromisoformat(tx_date)
+        d = _parse_date(tx_date)
+        tx_date = d.isoformat()
         date_from = (d - timedelta(days=3)).isoformat()
         date_to = (d + timedelta(days=3)).isoformat()
 

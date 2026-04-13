@@ -63,11 +63,11 @@ CATEGORIES = [
     "Food",
     "Transport",
     "Housing",
-    "Entertainment",
-    "Health",
-    "Shopping",
-    "Subscriptions",
-    "Income",
+    "Cosmetics",
+    "Travel",
+    "Gifts",
+    "Children",
+    "Clothing",
     "Other",
 ]
 

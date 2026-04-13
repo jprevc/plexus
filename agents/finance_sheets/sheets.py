@@ -68,6 +68,7 @@ class GoogleSheetsClient:
             raise RuntimeError("GOOGLE_SHEETS_SPREADSHEET_ID environment variable is not set.")
         self._gc: gspread.Client | None = None
         self._spreadsheet: Spreadsheet | None = None
+        self._row_cache: list[list[str]] | None = None
 
     # ------------------------------------------------------------------
     # Connection helpers
@@ -152,6 +153,7 @@ class GoogleSheetsClient:
         }
         sheet = await self._run(self._txn_sheet)
         await self._run(sheet.append_row, self._dict_to_row(row_data), value_input_option="USER_ENTERED")
+        self._row_cache = None
         return row_data
 
     async def get_transactions(
@@ -161,10 +163,13 @@ class GoogleSheetsClient:
         end: str | None = None,
     ) -> list[dict]:
         """Return all transactions, optionally filtered by date range."""
-        sheet = await self._run(self._txn_sheet)
-        all_rows: list[list[str]] = await self._run(sheet.get_all_values)
-        if not all_rows or all_rows[0] == HEADER:
-            all_rows = all_rows[1:]  # skip header
+        if self._row_cache is None:
+            sheet = await self._run(self._txn_sheet)
+            all_rows: list[list[str]] = await self._run(sheet.get_all_values)
+            if all_rows and all_rows[0] == HEADER:
+                all_rows = all_rows[1:]
+            self._row_cache = all_rows
+        all_rows = self._row_cache
 
         transactions = [self._row_to_dict(r) for r in all_rows if r and r[COL_ID]]
 
@@ -218,11 +223,15 @@ class GoogleSheetsClient:
 
         Returns the updated record, or None if not found.
         """
-        sheet = await self._run(self._txn_sheet)
-        all_rows: list[list[str]] = await self._run(sheet.get_all_values)
+        # Populate the row cache if needed (cache holds header-stripped rows).
+        # Cache index i → sheet row i+2  (row 1 = header, row 2 = first data row).
+        if self._row_cache is None:
+            await self.get_transactions()
+        cached_rows = self._row_cache or []
 
-        # Row index in the sheet (1-based, skip header at row 1)
-        for i, row in enumerate(all_rows):
+        sheet = await self._run(self._txn_sheet)
+
+        for i, row in enumerate(cached_rows):
             if not row or row[COL_ID] != tx_id:
                 continue
             tx = self._row_to_dict(row)
@@ -239,26 +248,34 @@ class GoogleSheetsClient:
             if reconciled is not None:
                 tx["reconciled"] = reconciled
 
-            sheet_row = i + 1  # gspread rows are 1-indexed
+            # Cache is header-stripped, so cache row i maps to sheet row i+2
+            # (row 1 = header, row 2 = first data row).
+            sheet_row = i + 2
             await self._run(
                 sheet.update,
                 f"A{sheet_row}:I{sheet_row}",
                 [self._dict_to_row(tx)],
                 value_input_option="USER_ENTERED",
             )
+            self._row_cache = None
             return tx
 
         return None
 
     async def delete_transaction(self, tx_id: str) -> bool:
         """Delete a transaction row by its UUID. Returns True if deleted, False if not found."""
-        sheet = await self._run(self._txn_sheet)
-        all_rows: list[list[str]] = await self._run(sheet.get_all_values)
+        if self._row_cache is None:
+            await self.get_transactions()
+        cached_rows = self._row_cache or []
 
-        for i, row in enumerate(all_rows):
+        sheet = await self._run(self._txn_sheet)
+
+        # Cache is header-stripped: cache index i → sheet row i+2
+        for i, row in enumerate(cached_rows):
             if row and row[COL_ID] == tx_id:
-                sheet_row = i + 1
+                sheet_row = i + 2
                 await self._run(sheet.delete_rows, sheet_row)
+                self._row_cache = None
                 return True
 
         return False
