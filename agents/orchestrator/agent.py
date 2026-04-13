@@ -8,12 +8,16 @@ import logging
 import os
 from pathlib import Path
 
+import httpx
 import pdfplumber
 from fastapi import FastAPI, Form, UploadFile
 from openai import AsyncOpenAI
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 from pydantic_ai.mcp import MCPServerStreamableHTTP
+
+# Shared HTTP client with a long timeout for MCP tool calls that trigger LLM inference
+_MCP_HTTP_CLIENT = httpx.AsyncClient(timeout=180.0)
 
 from plexus_core.base_agent import BaseAgent, ChatRequest, ChatResponse
 
@@ -30,26 +34,32 @@ class OrchestratorAgent(BaseAgent):
         news_mcp = MCPServerStreamableHTTP(
             os.environ.get("NEWS_AGENT_MCP_URL", "http://news-agent:8001/mcp/"),
             tool_prefix="news",
+            http_client=_MCP_HTTP_CLIENT,
         )
         calendar_mcp = MCPServerStreamableHTTP(
             os.environ.get("CALENDAR_AGENT_MCP_URL", "http://calendar-agent:8002/mcp/"),
             tool_prefix="calendar",
+            http_client=_MCP_HTTP_CLIENT,
         )
         tasks_mcp = MCPServerStreamableHTTP(
             os.environ.get("TASKS_AGENT_MCP_URL", "http://tasks-agent:8003/mcp/"),
             tool_prefix="tasks",
+            http_client=_MCP_HTTP_CLIENT,
         )
         tutor_mcp = MCPServerStreamableHTTP(
             os.environ.get("TUTOR_AGENT_MCP_URL", "http://tutor-agent:8005/mcp/"),
             tool_prefix="tutor",
+            http_client=_MCP_HTTP_CLIENT,
         )
         documents_mcp = MCPServerStreamableHTTP(
             os.environ.get("DOCUMENTS_AGENT_MCP_URL", "http://documents-agent:8007/mcp/"),
             tool_prefix="documents",
+            http_client=_MCP_HTTP_CLIENT,
         )
         finance_mcp = MCPServerStreamableHTTP(
             os.environ.get("FINANCE_SHEETS_AGENT_MCP_URL", "http://finance-sheets-agent:8009/mcp/"),
             tool_prefix="finance",
+            http_client=_MCP_HTTP_CLIENT,
         )
         return Agent(
             model=self.config.agent.model,
@@ -71,9 +81,12 @@ class OrchestratorAgent(BaseAgent):
             "You may call multiple tools in a single turn if the request spans several domains. "
             "If a request is ambiguous, make a reasonable assumption and proceed.\n\n"
             "When given transcribed content from a file the user uploaded:\n"
-            "- Receipt or invoice → call finance_ingest_receipt_text with the full transcribed text. "
-            "Do NOT call finance_create_expense per item — the finance agent handles all parsing and grouping.\n"
-            "- Bank statement → call finance_ingest_statement_text with the full transcribed text.\n"
+            "- Receipt or invoice → call finance_preview_receipt_text with the full transcribed text, "
+            "then show the user a clear breakdown (merchant, date, total, items per category) and ask "
+            "'Does this look correct? Reply to confirm or correct any categories.' "
+            "Only call finance_ingest_receipt_text after the user explicitly confirms.\n"
+            "- Bank statement → call finance_ingest_statement_text with the full transcribed text "
+            "and report how many transactions were imported.\n"
             "- Document (letter, contract, report, etc.) → call documents_store_document to archive it.\n"
             "- Unclear → describe what you see and ask the user what to do with it."
         )
@@ -119,7 +132,10 @@ class OrchestratorAgent(BaseAgent):
             try:
                 async with agent_self.agent.run_mcp_servers():
                     result = await agent_self.agent.run(prompt)
-                return {"reply": str(result.output)}
+                serialized_history = ModelMessagesTypeAdapter.dump_python(
+                    result.new_messages(), mode="json"
+                )
+                return {"reply": str(result.output), "message_history": serialized_history}
             except Exception as exc:
                 logger.exception("Agent run after file ingestion failed: %s", exc)
                 return {"error": str(exc)}

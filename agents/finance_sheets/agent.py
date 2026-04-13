@@ -369,13 +369,30 @@ class FinanceSheetsAgent(BaseAgent):
         agent_self = self
 
         @self.mcp.tool(
+            name="preview_receipt_text",
+            description=(
+                "Parse pre-transcribed receipt text and return a structured preview of what would be saved, "
+                "WITHOUT writing anything to Google Sheets. Use this first to show the user the parsed "
+                "categories and amounts so they can correct mistakes before saving."
+            ),
+        )
+        async def mcp_preview_receipt_text(text: str, caption: str = "", account_name: str = "") -> dict:
+            try:
+                return await _preview_receipt_from_text(
+                    text=text, caption=caption, model=agent_self.config.agent.model
+                )
+            except Exception as exc:
+                logger.exception("Receipt preview failed: %s", exc)
+                return {"error": str(exc)}
+
+        @self.mcp.tool(
             name="ingest_receipt_text",
             description=(
                 "Parse pre-transcribed receipt text and store category-grouped expense rows in Google Sheets. "
-                "Use this when you already have the text content of a receipt — do NOT call create_expense per item."
+                "Only call this AFTER the user has confirmed the preview shown by preview_receipt_text."
             ),
         )
-        async def mcp_ingest_receipt_text(text: str, caption: str = "") -> dict:
+        async def mcp_ingest_receipt_text(text: str, caption: str = "", account_name: str = "") -> dict:
             try:
                 return await _ingest_receipt_from_text(
                     text=text, caption=caption, model=agent_self.config.agent.model
@@ -624,13 +641,8 @@ async def _extract_transactions_vision(
     return data.get("transactions", [])
 
 
-async def _ingest_receipt_from_text(
-    *,
-    text: str,
-    caption: str,
-    model: str,
-) -> dict:
-    """Parse pre-transcribed receipt text and store category-grouped rows in Google Sheets."""
+async def _parse_receipt_from_text(text: str, caption: str, model: str) -> _ReceiptData:
+    """Parse receipt text into structured data without writing to sheets."""
     categories_str = ", ".join(CATEGORIES)
     caption_hint = f"\n\nAdditional context: {caption}" if caption else ""
     parser = Agent(
@@ -646,7 +658,33 @@ async def _ingest_receipt_from_text(
         ),
     )
     result = await parser.run((text + caption_hint)[:8000])
-    data: _ReceiptData = result.output
+    return result.output
+
+
+async def _preview_receipt_from_text(*, text: str, caption: str, model: str) -> dict:
+    """Parse receipt text and return a preview dict without writing to Google Sheets."""
+    data = await _parse_receipt_from_text(text, caption, model)
+
+    by_category: dict[str, dict] = defaultdict(lambda: {"total": 0.0, "items": []})
+    for item in data.items:
+        if item.price > 0:
+            by_category[item.category]["total"] += item.price
+            by_category[item.category]["items"].append(f"{item.name} (€{item.price:.2f})")
+
+    return {
+        "merchant": data.merchant,
+        "date": data.date,
+        "total": data.total,
+        "categories": [
+            {"category": cat, "amount": round(g["total"], 2), "items": g["items"]}
+            for cat, g in by_category.items()
+        ],
+    }
+
+
+async def _ingest_receipt_from_text(*, text: str, caption: str, model: str) -> dict:
+    """Parse pre-transcribed receipt text and store category-grouped rows in Google Sheets."""
+    data = await _parse_receipt_from_text(text, caption, model)
 
     merchant: str = data.merchant
     total: float = data.total

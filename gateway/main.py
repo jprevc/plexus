@@ -194,6 +194,24 @@ async def _send_to_orchestrator(
     return resp.json()
 
 
+async def _handle_file_result(
+    update: Update,
+    user_id: int,
+    result: dict,
+    error_message: str,
+) -> None:
+    """Store orchestrator history, switch active agent, and send the reply."""
+    if result.get("message_history"):
+        await session.set_active_agent(user_id, "orchestrator")
+        await session.set_history(user_id, "orchestrator", result["message_history"])
+
+    reply = result.get("reply") or result.get("error") or error_message
+    try:
+        await update.message.reply_text(reply, parse_mode="Markdown")
+    except Exception:
+        await update.message.reply_text(reply)
+
+
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Download an incoming photo and forward to the orchestrator for classification."""
     if not _is_allowed(update):
@@ -206,21 +224,17 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     buf = io.BytesIO()
     await tg_file.download_to_memory(buf)
 
-    user_id = str(update.effective_user.id)
+    user_id = update.effective_user.id
     caption = update.message.caption or ""
 
     try:
-        result = await _send_to_orchestrator(buf.getvalue(), f"{photo.file_id}.jpg", "image/jpeg", user_id, caption)
+        result = await _send_to_orchestrator(buf.getvalue(), f"{photo.file_id}.jpg", "image/jpeg", str(user_id), caption)
     except Exception as exc:
         logger.exception("File ingestion request failed: %s", exc)
         await update.message.reply_text("Sorry, I couldn't process that image.")
         return
 
-    reply = result.get("reply") or result.get("error") or "File processed."
-    try:
-        await update.message.reply_text(reply, parse_mode="Markdown")
-    except Exception:
-        await update.message.reply_text(reply)
+    await _handle_file_result(update, user_id, result, "File processed.")
 
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -235,23 +249,19 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     buf = io.BytesIO()
     await tg_file.download_to_memory(buf)
 
-    user_id = str(update.effective_user.id)
+    user_id = update.effective_user.id
     filename = doc.file_name or doc.file_id
     mime_type = doc.mime_type or "application/octet-stream"
     caption = update.message.caption or ""
 
     try:
-        result = await _send_to_orchestrator(buf.getvalue(), filename, mime_type, user_id, caption)
+        result = await _send_to_orchestrator(buf.getvalue(), filename, mime_type, str(user_id), caption)
     except Exception as exc:
         logger.exception("File ingestion request failed: %s", exc)
         await update.message.reply_text("Sorry, I couldn't process that file.")
         return
 
-    reply = result.get("reply") or result.get("error") or "File processed."
-    try:
-        await update.message.reply_text(reply, parse_mode="Markdown")
-    except Exception:
-        await update.message.reply_text(reply)
+    await _handle_file_result(update, user_id, result, "File processed.")
 
 
 def main() -> None:
