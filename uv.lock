@@ -2370,6 +2370,9 @@ source = { virtual = "agents/orchestrator" }
 dependencies = [
     { name = "httpx" },
     { name = "openai" },
+    { name = "pdfplumber" },
+    { name = "pillow" },
+    { name = "pillow-heif" },
     { name = "plexus-core" },
     { name = "python-multipart" },
     { name = "uvicorn", extra = ["standard"] },
@@ -2379,6 +2382,9 @@ dependencies = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "openai", specifier = ">=1.0" },
+    { name = "pdfplumber", specifier = ">=0.11" },
+    { name = "pillow", specifier = ">=10" },
+    { name = "pillow-heif", specifier = ">=0.18" },
     { name = "plexus-core", editable = "core" },
     { name = "python-multipart", specifier = ">=0.0.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.42" },
