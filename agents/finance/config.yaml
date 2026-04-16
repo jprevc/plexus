@@ -1,8 +1,0 @@
-agent:
-  name: finance
-  description: "Tracks personal finances: ingests bank statements and receipts, stores transactions in Firefly III, and answers spending questions"
-  port: 8008
-  model: openai:gpt-4o-mini
-tools:
-  firefly_url: ${FIREFLY_URL}
-  firefly_token: ${FIREFLY_TOKEN}
