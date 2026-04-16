@@ -1,5 +1,5 @@
 [project]
-name = "plexus-finance-sheets"
+name = "plexus-finance"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [

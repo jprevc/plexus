@@ -18,8 +18,8 @@ COPY --from=manifests /app .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace
 COPY core/ core/
-COPY agents/finance_sheets/ agents/finance_sheets/
+COPY agents/finance/ agents/finance/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
-WORKDIR /app/agents/finance_sheets
+WORKDIR /app/agents/finance
 CMD ["python", "main.py"]

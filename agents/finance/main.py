@@ -1,4 +1,4 @@
-"""Finance Sheets agent service entrypoint."""
+"""Finance agent service entrypoint."""
 
 from __future__ import annotations
 
@@ -6,15 +6,15 @@ import logging
 
 import uvicorn
 
-from agent import FinanceSheetsAgent
+from agent import FinanceAgent
 from plexus_core.observability import configure_logfire
 
-configure_logfire("finance_sheets")
+configure_logfire("finance")
 logger = logging.getLogger(__name__)
 
 
 def create_app():
-    return FinanceSheetsAgent().app
+    return FinanceAgent().app
 
 
 app = create_app()

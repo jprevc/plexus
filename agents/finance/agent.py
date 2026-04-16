@@ -1,4 +1,4 @@
-"""Finance Sheets agent: ingests bank statements and receipts, queries Google Sheets."""
+"""Finance agent: ingests bank statements and receipts, queries Google Sheets."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _make_sheets_client() -> GoogleSheetsClient:
     return GoogleSheetsClient()
 
 
-class FinanceSheetsAgent(BaseAgent):
+class FinanceAgent(BaseAgent):
     def __init__(self) -> None:
         self._openai: AsyncOpenAI | None = None
         super().__init__(Path(__file__).parent / "config.yaml")

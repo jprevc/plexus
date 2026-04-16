@@ -188,7 +188,7 @@ services:
       TASKS_AGENT_MCP_URL: http://tasks-agent:8003/mcp/
       TUTOR_AGENT_MCP_URL: http://tutor-agent:8005/mcp/
       DOCUMENTS_AGENT_MCP_URL: http://documents-agent:8007/mcp/
-      FINANCE_SHEETS_AGENT_MCP_URL: http://finance-sheets-agent:8009/mcp/
+      FINANCE_AGENT_MCP_URL: http://finance-agent:8009/mcp/
     ports:
       - "8006:8006"
     depends_on:
@@ -206,7 +206,7 @@ services:
         condition: service_started
       documents-agent:
         condition: service_started
-      finance-sheets-agent:
+      finance-agent:
         condition: service_started
 
   documents-agent:
@@ -233,10 +233,10 @@ services:
       qdrant:
         condition: service_healthy
 
-  finance-sheets-agent:
+  finance-agent:
     build:
       context: .
-      dockerfile: agents/finance_sheets/Dockerfile
+      dockerfile: agents/finance/Dockerfile
     restart: unless-stopped
     env_file: .env
     environment:

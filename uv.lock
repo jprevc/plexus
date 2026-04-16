@@ -13,7 +13,7 @@ members = [
     "plexus-calendar",
     "plexus-core",
     "plexus-documents",
-    "plexus-finance-sheets",
+    "plexus-finance",
     "plexus-gateway",
     "plexus-news",
     "plexus-orchestrator",
@@ -2287,9 +2287,9 @@ requires-dist = [
 ]
 
 [[package]]
-name = "plexus-finance-sheets"
+name = "plexus-finance"
 version = "0.1.0"
-source = { virtual = "agents/finance_sheets" }
+source = { virtual = "agents/finance" }
 dependencies = [
     { name = "google-auth" },
     { name = "gspread" },

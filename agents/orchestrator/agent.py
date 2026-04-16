@@ -59,7 +59,7 @@ class OrchestratorAgent(BaseAgent):
             http_client=_MCP_HTTP_CLIENT,
         )
         finance_mcp = MCPServerStreamableHTTP(
-            os.environ.get("FINANCE_SHEETS_AGENT_MCP_URL", "http://finance-sheets-agent:8009/mcp/"),
+            os.environ.get("FINANCE_AGENT_MCP_URL", "http://finance-agent:8009/mcp/"),
             tool_prefix="finance",
             http_client=_MCP_HTTP_CLIENT,
         )

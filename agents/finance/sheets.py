@@ -1,4 +1,4 @@
-"""Google Sheets client for the finance_sheets agent.
+"""Google Sheets client for the finance agent.
 
 Wraps gspread with async-friendly calls (sync run in a thread pool).
 All mutations are on the 'Transactions' sheet; reads also hit 'Monthly Summary'.
