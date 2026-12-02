@@ -1,5 +1,7 @@
 # Personal AI Agent Framework
 
+> **Status:** an experiment from 2026: agents as FastAPI + PydanticAI services talking over MCP, with shared memory. Stopped once Claude Code's agents covered the same needs.
+
 A self-hosted, modular AI agent system accessible via Telegram. Each agent is an independent service (FastAPI + PydanticAI + APScheduler) with shared mem0 memory.
 
 ## Agents
